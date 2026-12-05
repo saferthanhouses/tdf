@@ -1,9 +1,11 @@
 -- Scrubs personal data from a restored copy of the farm database (run by restore-test.sh).
 --   psql -v ON_ERROR_STOP=1 -d farm -f sanitize/farm.sql
 --
--- Kept: signup and unsubscribe dates and the page each signup came from.
--- Replaced: email addresses become 'subscriber-<id>@example.com', and unsubscribe tokens are
--- regenerated so a dump can't be used to unsubscribe real people.
+-- Kept: signup and unsubscribe dates and the page each signup came from; delivery runs, stops and
+-- menus (business data); orders' runs, stops, lines, totals, statuses and order numbers.
+-- Replaced: subscriber email addresses become 'subscriber-<id>@example.com', and unsubscribe tokens
+-- are regenerated so a dump can't be used to unsubscribe real people. Customers' names, emails and
+-- phones on orders become placeholders from the order number, and Square payment IDs are replaced.
 
 \set ON_ERROR_STOP on
 
@@ -16,8 +18,16 @@ DECLARE
 	reviewed text[] := ARRAY[
 		-- sanitized below
 		'subscriber.email', 'subscriber.unsubscribe_token',
+		'orders.name', 'orders.email', 'orders.phone', 'orders.square_payment_id',
 		-- safe: a path on the farm site
 		'subscriber.source',
+		-- safe: business data (run and stop names, public pickup addresses) and Square catalog copies
+		'delivery_runs.name', 'stops.name', 'stops.address',
+		'run_menu_items.square_item_id', 'run_menu_items.square_variation_id', 'run_menu_items.item_name',
+		'run_menu_items.variation_name', 'run_menu_items.description', 'run_menu_items.image_urls',
+		-- safe: order identifiers and what was ordered
+		'orders.id', 'orders.short_code',
+		'order_lines.order_id', 'order_lines.square_variation_id', 'order_lines.item_name', 'order_lines.variation_name',
 		'kysely_migration.name', 'kysely_migration.timestamp', 'kysely_migration_lock.id'
 	];
 	unreviewed text;
@@ -43,7 +53,14 @@ END $$;
 UPDATE subscriber SET email = '__sanitizing_' || id;
 UPDATE subscriber SET email = 'subscriber-' || id || '@example.com', unsubscribe_token = gen_random_uuid();
 
--- 3. Query statistics can hold text from before the scrub.
+-- 3. Customers on orders: placeholders tied to the order number, so orders stay distinguishable.
+UPDATE orders
+SET name = 'Customer ' || short_code,
+	email = 'order-' || lower(short_code) || '@example.com',
+	phone = '555-0100',
+	square_payment_id = CASE WHEN square_payment_id IS NULL THEN NULL ELSE 'sanitized-' || short_code END;
+
+-- 4. Query statistics can hold text from before the scrub.
 DO $$
 BEGIN
 	IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_stat_statements')
@@ -52,16 +69,20 @@ BEGIN
 	END IF;
 END $$;
 
--- 4. Check the result before committing.
+-- 5. Check the result before committing.
 DO $$
 BEGIN
 	IF EXISTS (SELECT 1 FROM subscriber WHERE email !~ '^subscriber-[0-9]+@example\.com$') THEN
 		RAISE EXCEPTION 'subscriber rows were not sanitized';
 	END IF;
+	IF EXISTS (SELECT 1 FROM orders WHERE name <> 'Customer ' || short_code OR email <> 'order-' || lower(short_code) || '@example.com'
+		OR phone <> '555-0100' OR square_payment_id !~ '^sanitized-') THEN
+		RAISE EXCEPTION 'order rows were not sanitized';
+	END IF;
 END $$;
 
 COMMIT;
 
--- 5. Rewrite the table so the old row versions (which still hold the original text) are removed
+-- 6. Rewrite the tables so the old row versions (which still hold the original text) are removed
 --    from disk, not just hidden.
-VACUUM (FULL, ANALYZE) subscriber;
+VACUUM (FULL, ANALYZE) subscriber, orders;
