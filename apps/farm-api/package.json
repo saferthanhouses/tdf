@@ -9,6 +9,7 @@
     "admin:dev": "tsx watch admin.ts",
     "admin:start": "tsx admin.ts",
     "test": "tsx --test 'src/**/*.test.ts' 'src/**/*.test.tsx'",
+    "test:db": "tsx --test 'src/**/*.dbtest.ts' 'src/**/*.dbtest.tsx'",
     "typecheck": "tsc -p .",
     "migrate": "kysely migrate latest",
     "create:migration": "kysely migrate:make",

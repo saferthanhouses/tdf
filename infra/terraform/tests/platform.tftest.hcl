@@ -37,7 +37,7 @@ variables {
   backup_region         = "sfo3"
   admin_cidrs           = []
   ssh_key_fingerprint   = ""
-  app_databases         = ["barnbooks"]
+  app_databases         = ["barnbooks", "farm"]
   ts_authkey_host       = ""
   ts_authkey_apps       = {}
   hc_backup_url         = ""
@@ -205,6 +205,73 @@ run "passwords_per_app" {
     condition     = alltrue([for p in random_password.app_role : p.length == 32 && !p.special])
     error_message = "Passwords must be 32 characters with no specials, to pass the scripts' character check."
   }
+}
+
+run "farm_square_unset" {
+  command = plan
+  assert {
+    condition = alltrue([
+      for line in ["\nSQUARE_ACCESS_TOKEN=\n", "\nSQUARE_ENV=production\n", "\nSQUARE_ONLINE_LOCATION_ID=\n", "\nDEFAULT_DEPOSIT_CENTS=\n", "\nTS_AUTHKEY_FARM="] :
+      strcontains(local_sensitive_file.platform_env.content, line)
+    ])
+    error_message = "Without farm_square, the Square lines must be present but empty, and the farm admin needs its Tailscale key line."
+  }
+}
+
+run "farm_square_set" {
+  command = plan
+  variables {
+    farm_square = {
+      access_token          = "EAAA-test-token"
+      environment           = "sandbox"
+      online_location_id    = "LONLINE"
+      attr_orderable_id     = "ORDERABLE_ID"
+      attr_maxqty_id        = "MAXQTY_ID"
+      attr_avgweight_id     = "AVGWT_ID"
+      default_deposit_cents = 2500
+    }
+  }
+  assert {
+    condition = alltrue([
+      for line in ["\nSQUARE_ACCESS_TOKEN=EAAA-test-token\n", "\nSQUARE_ENV=sandbox\n", "\nSQUARE_ONLINE_LOCATION_ID=LONLINE\n",
+        "\nSQUARE_ATTR_ORDERABLE_ID=ORDERABLE_ID\n", "\nSQUARE_ATTR_MAXQTY_ID=MAXQTY_ID\n", "\nSQUARE_ATTR_AVGWEIGHT_ID=AVGWT_ID\n",
+      "\nDEFAULT_DEPOSIT_CENTS=2500\n"] :
+      strcontains(local_sensitive_file.platform_env.content, line)
+    ])
+    error_message = "farm_square must reach the env file the farm admin reads."
+  }
+}
+
+run "farm_square_without_deposit" {
+  command = plan
+  variables {
+    farm_square = {
+      access_token       = "EAAA-test-token"
+      online_location_id = "LONLINE"
+      attr_orderable_id  = "ORDERABLE_ID"
+      attr_maxqty_id     = "MAXQTY_ID"
+      attr_avgweight_id  = "AVGWT_ID"
+    }
+  }
+  assert {
+    condition     = strcontains(local_sensitive_file.platform_env.content, "\nDEFAULT_DEPOSIT_CENTS=\n") && strcontains(local_sensitive_file.platform_env.content, "\nSQUARE_ENV=production\n")
+    error_message = "The deposit default is optional and the environment defaults to production."
+  }
+}
+
+run "rejects_unknown_square_environment" {
+  command = plan
+  variables {
+    farm_square = {
+      access_token       = "EAAA-test-token"
+      environment        = "staging"
+      online_location_id = "LONLINE"
+      attr_orderable_id  = "ORDERABLE_ID"
+      attr_maxqty_id     = "MAXQTY_ID"
+      attr_avgweight_id  = "AVGWT_ID"
+    }
+  }
+  expect_failures = [var.farm_square]
 }
 
 run "same_region_rejected" {
