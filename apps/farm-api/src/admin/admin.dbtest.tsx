@@ -26,6 +26,8 @@ const post = (path: string, fields: Record<string, string>) =>
 		headers: { host: HOST, origin: `https://${HOST}` },
 	})
 const location = (res: Response) => res.headers.get('location') ?? ''
+// The ?error= message on a redirect, decoded as a browser would.
+const errorOf = (res: Response) => new URL(location(res), 'http://x').searchParams.get('error')
 const text = async (res: Response) => (await res.text()).replace(/\s+/g, ' ')
 
 async function newRunWithStop() {
@@ -63,10 +65,10 @@ test('create a run in New York time, add a stop, see them on the run page', asyn
 test('bad input comes back as a message, not an error page', async () => {
 	const res = await post('/runs', { name: 'X', order_deadline: 'soon', deposit: '25' })
 	assert.equal(res.status, 303)
-	assert.match(decodeURIComponent(location(res)), /error=Enter the order deadline as a date and time/)
+	assert.equal(errorOf(res), 'Enter the order deadline as a date and time')
 	const runPath = await newRunWithStop()
 	const stop = await post(`${runPath}/stops`, { name: 'A', address: 'B', pickup_start: '2026-12-12T12:00', pickup_end: '2026-12-12T10:00' })
-	assert.match(decodeURIComponent(location(stop).replaceAll('+', ' ')), /The pickup window must end after it starts/)
+	assert.equal(errorOf(stop), 'The pickup window must end after it starts')
 })
 
 test('preview lists the menu and the excluded variations with reasons', async () => {
