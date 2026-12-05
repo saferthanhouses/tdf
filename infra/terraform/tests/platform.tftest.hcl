@@ -37,7 +37,7 @@ variables {
   backup_region         = "sfo3"
   admin_cidrs           = []
   ssh_key_fingerprint   = ""
-  app_databases         = ["barnbooks"]
+  app_databases         = ["barnbooks", "farm"]
   ts_authkey_host       = ""
   ts_authkey_apps       = {}
   hc_backup_url         = ""

@@ -10,6 +10,10 @@
 		reverse_proxy farm-api:3002
 	}
 	handle {
-		reverse_proxy farm-site:80
+		reverse_proxy farm-site:80 {
+			# farm-site is recreated by every deploy: keep retrying through the second or two it's
+			# down instead of returning 502s.
+			lb_try_duration 10s
+		}
 	}
 }
