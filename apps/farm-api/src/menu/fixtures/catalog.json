@@ -1,0 +1,173 @@
+{
+  "_comment": "Handwritten in the shape of GET /v2/catalog/list?types=ITEM,IMAGE,MEASUREMENT_UNIT. ONLINE is the Online orders location; MARKET is another. Definition IDs: ORDERABLE_DEF, MAXQTY_DEF, AVGWT_DEF.",
+  "objects": [
+    {
+      "type": "ITEM", "id": "POTPIE", "present_at_all_locations": true,
+      "custom_attribute_values": {
+        "online_orderable": { "boolean_value": true, "custom_attribute_definition_id": "ORDERABLE_DEF" },
+        "max_qty": { "number_value": "10", "custom_attribute_definition_id": "MAXQTY_DEF" }
+      },
+      "item_data": {
+        "name": "Chicken Pot Pie", "description_plaintext": "  Our own birds, in a butter crust.  ", "image_ids": ["IMG_POTPIE", "IMG_MISSING"],
+        "variations": [
+          {
+            "type": "ITEM_VARIATION", "id": "POTPIE_FAMILY", "present_at_all_locations": true,
+            "custom_attribute_values": { "max_qty": { "number_value": "4", "custom_attribute_definition_id": "MAXQTY_DEF" } },
+            "item_variation_data": { "name": "Family", "ordinal": 2, "pricing_type": "FIXED_PRICING", "price_money": { "amount": 3600, "currency": "USD" } }
+          },
+          {
+            "type": "ITEM_VARIATION", "id": "POTPIE_INDIVIDUAL", "present_at_all_locations": true,
+            "item_variation_data": { "name": "Individual", "ordinal": 1, "pricing_type": "FIXED_PRICING", "price_money": { "amount": 1200, "currency": "USD" } }
+          }
+        ]
+      }
+    },
+    {
+      "type": "ITEM", "id": "BROTH", "present_at_all_locations": true,
+      "item_data": {
+        "name": "Bone Broth", "description": "Old description field only",
+        "variations": [
+          {
+            "type": "ITEM_VARIATION", "id": "BROTH_QUART", "present_at_all_locations": true,
+            "custom_attribute_values": { "online_orderable": { "boolean_value": true, "custom_attribute_definition_id": "ORDERABLE_DEF" } },
+            "item_variation_data": {
+              "name": "Quart", "ordinal": 1, "pricing_type": "FIXED_PRICING", "price_money": { "amount": 1400, "currency": "USD" },
+              "location_overrides": [
+                { "location_id": "MARKET", "sold_out": true },
+                { "location_id": "ONLINE", "price_money": { "amount": 1500, "currency": "USD" } }
+              ]
+            }
+          },
+          {
+            "type": "ITEM_VARIATION", "id": "BROTH_PINT", "present_at_all_locations": true,
+            "item_variation_data": { "name": "Pint", "ordinal": 0, "pricing_type": "FIXED_PRICING", "price_money": { "amount": 800, "currency": "USD" } }
+          }
+        ]
+      }
+    },
+    {
+      "type": "ITEM", "id": "LAMB", "present_at_all_locations": false, "present_at_location_ids": ["ONLINE", "MARKET"],
+      "custom_attribute_values": {
+        "sq0idp-OTHERAPP:online_orderable": { "boolean_value": true, "custom_attribute_definition_id": "ORDERABLE_DEF" },
+        "sq0idp-OTHERAPP:avg_weight_lb": { "number_value": "4.5", "custom_attribute_definition_id": "AVGWT_DEF" }
+      },
+      "item_data": {
+        "name": "Leg of Lamb",
+        "variations": [
+          {
+            "type": "ITEM_VARIATION", "id": "LAMB_LEG", "present_at_all_locations": true,
+            "item_variation_data": { "name": "Bone-in", "ordinal": 0, "pricing_type": "FIXED_PRICING", "price_money": { "amount": 1450, "currency": "USD" }, "measurement_unit_id": "UNIT_LB" }
+          },
+          {
+            "type": "ITEM_VARIATION", "id": "LAMB_SHANKS", "present_at_all_locations": true, "absent_at_location_ids": ["ONLINE"],
+            "item_variation_data": { "name": "Shanks", "ordinal": 1, "pricing_type": "FIXED_PRICING", "price_money": { "amount": 1800, "currency": "USD" } }
+          },
+          {
+            "type": "ITEM_VARIATION", "id": "LAMB_WHOLE", "present_at_all_locations": true,
+            "item_variation_data": { "name": "Whole lamb", "ordinal": 2, "pricing_type": "VARIABLE_PRICING" }
+          },
+          {
+            "type": "ITEM_VARIATION", "id": "LAMB_GROUND", "present_at_all_locations": true,
+            "custom_attribute_values": { "sq0idp-OTHERAPP:online_orderable": { "boolean_value": false, "custom_attribute_definition_id": "ORDERABLE_DEF" } },
+            "item_variation_data": { "name": "Ground (1 lb)", "ordinal": 3, "pricing_type": "FIXED_PRICING", "price_money": { "amount": 1100, "currency": "USD" } }
+          }
+        ]
+      }
+    },
+    {
+      "type": "ITEM", "id": "PORK", "present_at_all_locations": true,
+      "custom_attribute_values": { "online_orderable": { "boolean_value": true, "custom_attribute_definition_id": "ORDERABLE_DEF" } },
+      "item_data": {
+        "name": "Pork Shoulder",
+        "variations": [
+          {
+            "type": "ITEM_VARIATION", "id": "PORK_LB_NO_AVG", "present_at_all_locations": true,
+            "item_variation_data": { "name": "Per lb", "pricing_type": "FIXED_PRICING", "price_money": { "amount": 900, "currency": "USD" }, "measurement_unit_id": "UNIT_LB" }
+          },
+          {
+            "type": "ITEM_VARIATION", "id": "PORK_OZ", "present_at_all_locations": true,
+            "custom_attribute_values": { "avg_weight_lb": { "number_value": "2", "custom_attribute_definition_id": "AVGWT_DEF" } },
+            "item_variation_data": { "name": "Per oz", "pricing_type": "FIXED_PRICING", "price_money": { "amount": 60, "currency": "USD" }, "measurement_unit_id": "UNIT_OZ" }
+          }
+        ]
+      }
+    },
+    {
+      "type": "ITEM", "id": "EGGS", "present_at_all_locations": true,
+      "custom_attribute_values": { "online_orderable": { "boolean_value": true, "custom_attribute_definition_id": "ORDERABLE_DEF" } },
+      "item_data": {
+        "name": "Eggs",
+        "variations": [
+          {
+            "type": "ITEM_VARIATION", "id": "EGGS_ZERO", "present_at_all_locations": true,
+            "custom_attribute_values": { "max_qty": { "number_value": "0", "custom_attribute_definition_id": "MAXQTY_DEF" } },
+            "item_variation_data": { "name": "Dozen", "pricing_type": "FIXED_PRICING", "price_money": { "amount": 900, "currency": "USD" } }
+          },
+          {
+            "type": "ITEM_VARIATION", "id": "EGGS_NEGATIVE", "present_at_all_locations": true,
+            "custom_attribute_values": { "max_qty": { "number_value": "-2", "custom_attribute_definition_id": "MAXQTY_DEF" } },
+            "item_variation_data": { "name": "Half dozen", "pricing_type": "FIXED_PRICING", "price_money": { "amount": 500, "currency": "USD" } }
+          },
+          {
+            "type": "ITEM_VARIATION", "id": "EGGS_DUCK", "present_at_all_locations": true,
+            "custom_attribute_values": { "max_qty": { "number_value": "", "custom_attribute_definition_id": "MAXQTY_DEF" } },
+            "item_variation_data": {
+              "name": "Duck eggs", "pricing_type": "FIXED_PRICING", "price_money": { "amount": 1200, "currency": "USD" },
+              "location_overrides": [{ "location_id": "ONLINE", "sold_out": true }]
+            }
+          },
+          {
+            "type": "ITEM_VARIATION", "id": "EGGS_QUAIL", "present_at_all_locations": true,
+            "item_variation_data": {
+              "name": "Quail eggs", "pricing_type": "FIXED_PRICING", "price_money": { "amount": 700, "currency": "USD" },
+              "location_overrides": [{ "location_id": "ONLINE", "sold_out": true, "sold_out_valid_until": "2026-12-01T00:00:00Z" }]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "ITEM", "id": "QUICHE", "present_at_all_locations": true,
+      "custom_attribute_values": { "online_orderable": { "boolean_value": true, "custom_attribute_definition_id": "ORDERABLE_DEF" } },
+      "item_data": {
+        "name": "Quiche", "is_archived": true,
+        "variations": [
+          { "type": "ITEM_VARIATION", "id": "QUICHE_WHOLE", "present_at_all_locations": true, "item_variation_data": { "name": "Whole", "pricing_type": "FIXED_PRICING", "price_money": { "amount": 2400, "currency": "USD" } } }
+        ]
+      }
+    },
+    {
+      "type": "ITEM", "id": "DUCK", "present_at_all_locations": false, "present_at_location_ids": ["MARKET"],
+      "custom_attribute_values": { "online_orderable": { "boolean_value": true, "custom_attribute_definition_id": "ORDERABLE_DEF" } },
+      "item_data": {
+        "name": "Pekin Duck",
+        "variations": [
+          { "type": "ITEM_VARIATION", "id": "DUCK_WHOLE", "present_at_all_locations": true, "item_variation_data": { "name": "Whole", "pricing_type": "FIXED_PRICING", "price_money": { "amount": 4500, "currency": "USD" } } }
+        ]
+      }
+    },
+    {
+      "type": "ITEM", "id": "HANDPIE", "present_at_all_locations": true,
+      "custom_attribute_values": { "online_orderable": { "boolean_value": true, "custom_attribute_definition_id": "ORDERABLE_DEF" } },
+      "item_data": {
+        "name": "Hand Pies",
+        "variations": [
+          { "type": "ITEM_VARIATION", "id": "HANDPIE_EACH", "present_at_all_locations": true, "item_variation_data": { "name": "Each", "pricing_type": "FIXED_PRICING" } }
+        ]
+      }
+    },
+    {
+      "type": "ITEM", "id": "BLUEBERRIES", "present_at_all_locations": true,
+      "item_data": {
+        "name": "Blueberries",
+        "variations": [
+          { "type": "ITEM_VARIATION", "id": "BLUEBERRIES_PINT", "present_at_all_locations": true, "item_variation_data": { "name": "Pint", "pricing_type": "FIXED_PRICING", "price_money": { "amount": 700, "currency": "USD" } } }
+        ]
+      }
+    },
+    { "type": "IMAGE", "id": "IMG_POTPIE", "image_data": { "url": "https://items-images.example/potpie.jpg" } },
+    { "type": "MEASUREMENT_UNIT", "id": "UNIT_LB", "measurement_unit_data": { "measurement_unit": { "weight_unit": "IMPERIAL_POUND", "type": "TYPE_WEIGHT" }, "precision": 2 } },
+    { "type": "MEASUREMENT_UNIT", "id": "UNIT_OZ", "measurement_unit_data": { "measurement_unit": { "weight_unit": "IMPERIAL_WEIGHT_OUNCE", "type": "TYPE_WEIGHT" }, "precision": 1 } },
+    { "type": "CATEGORY", "id": "CAT1", "category_data": { "name": "Farm Kitchen" } }
+  ]
+}

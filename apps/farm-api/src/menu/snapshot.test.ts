@@ -1,0 +1,121 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { buildSnapshot } from './snapshot.js'
+
+const catalog = JSON.parse(readFileSync(new URL('./fixtures/catalog.json', import.meta.url), 'utf8')).objects
+const config = {
+	locationId: 'ONLINE',
+	orderableAttributeId: 'ORDERABLE_DEF',
+	maxQtyAttributeId: 'MAXQTY_DEF',
+	avgWeightAttributeId: 'AVGWT_DEF',
+}
+const now = new Date('2026-12-05T12:00:00Z')
+const { rows, excluded } = buildSnapshot(catalog, config, now)
+const row = (variationId: string) => rows.find(r => r.squareVariationId === variationId)
+const reasonFor = (itemName: string, variationName: string) =>
+	excluded.find(e => e.itemName === itemName && e.variationName === variationName)?.reason
+
+test('kept variations, items by name then variations in Square order, numbered in that order', () => {
+	assert.deepEqual(
+		rows.map(r => r.squareVariationId),
+		['BROTH_QUART', 'POTPIE_INDIVIDUAL', 'POTPIE_FAMILY', 'EGGS_DUCK', 'EGGS_QUAIL', 'LAMB_LEG'],
+	)
+	assert.deepEqual(
+		rows.map(r => r.sort),
+		[0, 1, 2, 3, 4, 5],
+	)
+})
+
+test("a variation's max_qty overrides the item's", () => {
+	assert.equal(row('POTPIE_INDIVIDUAL')?.maxQty, 10)
+	assert.equal(row('POTPIE_FAMILY')?.maxQty, 4)
+})
+
+test('an item-level flag alone makes its variations orderable', () => {
+	assert.ok(row('POTPIE_INDIVIDUAL'))
+})
+
+test('a variation-level flag works without the item; unset is not orderable and not listed as excluded', () => {
+	assert.ok(row('BROTH_QUART'))
+	assert.equal(row('BROTH_PINT'), undefined)
+	assert.equal(reasonFor('Bone Broth', 'Pint'), undefined)
+	assert.equal(reasonFor('Blueberries', 'Pint'), undefined)
+})
+
+test('a variation can opt out of an orderable item', () => {
+	assert.equal(row('LAMB_GROUND'), undefined)
+	assert.equal(reasonFor('Leg of Lamb', 'Ground (1 lb)'), undefined)
+})
+
+test('max_qty: blank is no limit; 0 or negative is excluded', () => {
+	assert.equal(row('EGGS_DUCK')?.maxQty, null)
+	assert.equal(reasonFor('Eggs', 'Dozen'), 'Max per online order is 0')
+	assert.equal(reasonFor('Eggs', 'Half dozen'), 'Max per online order is 0')
+})
+
+test('per lb with an average weight (from the item, via a prefixed key) is estimated', () => {
+	assert.deepEqual(
+		{ ...row('LAMB_LEG'), imageUrls: undefined, description: undefined },
+		{
+			squareItemId: 'LAMB',
+			squareVariationId: 'LAMB_LEG',
+			itemName: 'Leg of Lamb',
+			variationName: 'Bone-in',
+			description: undefined,
+			imageUrls: undefined,
+			pricing: 'per_lb',
+			unitPriceCents: 1450,
+			avgWeightLb: 4.5,
+			estPriceCents: 6525,
+			maxQty: null,
+			soldOut: false,
+			sort: 5,
+		},
+	)
+})
+
+test('per lb without an average weight is excluded, with the reason', () => {
+	assert.equal(reasonFor('Pork Shoulder', 'Per lb'), 'Priced by the pound but has no average weight')
+})
+
+test('a weight unit other than the pound is excluded', () => {
+	assert.equal(reasonFor('Pork Shoulder', 'Per oz'), 'Priced per ounce; online orders support per-lb only')
+})
+
+test('variable pricing, no price, archived, not at the location: excluded with reasons', () => {
+	assert.equal(reasonFor('Leg of Lamb', 'Whole lamb'), 'Uses variable pricing')
+	assert.equal(reasonFor('Hand Pies', 'Each'), 'Has no price')
+	assert.equal(reasonFor('Quiche', 'Whole'), 'The item is archived')
+	assert.equal(reasonFor('Pekin Duck', 'Whole'), 'Not available at the Online orders location')
+	assert.equal(reasonFor('Leg of Lamb', 'Shanks'), 'Not available at the Online orders location')
+})
+
+test('fixed prices: the Online orders override is used, estimate = price', () => {
+	assert.equal(row('BROTH_QUART')?.unitPriceCents, 1500)
+	assert.equal(row('BROTH_QUART')?.estPriceCents, 1500)
+	assert.equal(row('BROTH_QUART')?.pricing, 'fixed')
+	assert.equal(row('BROTH_QUART')?.avgWeightLb, null)
+})
+
+test('sold out only at the Online orders location, and only until sold_out_valid_until', () => {
+	assert.equal(row('BROTH_QUART')?.soldOut, false) // sold out at the market only
+	assert.equal(row('EGGS_DUCK')?.soldOut, true)
+	assert.equal(row('EGGS_QUAIL')?.soldOut, false) // expired Dec 1
+})
+
+test('images resolve to URLs; descriptions trimmed, deprecated field as fallback', () => {
+	assert.deepEqual(row('POTPIE_FAMILY')?.imageUrls, ['https://items-images.example/potpie.jpg'])
+	assert.equal(row('POTPIE_FAMILY')?.description, 'Our own birds, in a butter crust.')
+	assert.equal(row('BROTH_QUART')?.description, 'Old description field only')
+	assert.equal(row('LAMB_LEG')?.description, null)
+})
+
+test('an empty catalog gives an empty snapshot', () => {
+	assert.deepEqual(buildSnapshot([], config, now), { rows: [], excluded: [] })
+})
+
+test('an ITEM or MEASUREMENT_UNIT with an unexpected shape fails instead of being skipped', () => {
+	assert.throws(() => buildSnapshot([{ type: 'ITEM', id: 'X', item_data: { name: 42 } }], config, now))
+	assert.throws(() => buildSnapshot([{ type: 'MEASUREMENT_UNIT', id: 'U' }], config, now))
+})

@@ -70,25 +70,7 @@ Both end up at `POST /api/unsubscribe`, which sets `unsubscribed_at`. The row is
 
 ## Online order menu
 
-`/order` lists what can be pre-ordered. It's built from `src/data/menu.json`, which `npm run menu:pull` writes from the Square catalog. Square is the source of truth for names, descriptions, prices, variations and photos; `menu.json` is a build artifact and is gitignored. Without it, `/order` says the menu isn't available. The full spec is `online-ordering-menu-spec.md` at the repo root.
-
-**What's on the menu** is set in the Square Dashboard, on each item's Edit Item page, with two custom attributes:
-
-- **Available to order online** (`online_orderable`): tick it on an item, or on a single variation. A variation's setting wins over the item's.
-- **Max per online order** (`max_qty`): the most one order can contain. Blank means no limit; 0 hides it.
-
-Only items at `SQUARE_LOCATION_ID` with a fixed price are listed. Changes show up at the next pull and rebuild.
-
-**Setup, once** (from the repo root, with the `SQUARE_*` settings from `.env.dev.example` in `.env.dev`):
-
-```sh
-npm run farm:square:setup   # creates the two attributes; needs an ITEMS_WRITE token. Prints their IDs:
-                            # put them in .env.dev as SQUARE_ATTR_ORDERABLE_ID / SQUARE_ATTR_MAXQTY_ID
-npm run farm:menu:pull      # writes src/data/menu.json (an ITEMS_READ token is enough)
-npm run farm:site           # then open /order
-```
-
-If a pull fails (a bad token, Square down, a response it can't read), it exits non-zero and leaves the existing `menu.json` as it was. An empty menu is allowed, with a warning. Tests: `npm test -w farm-site`.
+Online pre-orders for delivery runs (spec: `online-ordering-menu-spec.md` at the repo root). Runs, stops and each run's menu live in the `farm` database and are managed in the farm admin (`apps/farm-api`, see its README), which is reachable only over Tailscale. The customer `/order` page comes in a later step.
 
 ## Adding interactivity
 

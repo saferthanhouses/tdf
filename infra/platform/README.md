@@ -25,6 +25,8 @@ One DigitalOcean Droplet runs every monorepo app in Docker Compose, with one Pos
    Spaces: dumps bucket  ◄── sanitized pg_dump of each database ──┘  (created and destroyed by CI)
 ```
 
+Not drawn: the **farm admin**, a second private app like barnbooks. `farm-admin` (the farm-api image running `admin.ts`) uses the `farm` database over the backend network. It is served to your tailnet by its `ts-farm` sidecar on a private `farm-admin` network, and is never on the public network, so Caddy can't reach it.
+
 ## Files
 
 | Path | What it is |
@@ -55,7 +57,7 @@ The DigitalOcean resources, the GitHub settings the restore test needs, and `/op
 | Fine-grained token on this repo: Administration, Secrets, Variables (write) | GitHub → Settings → Developer settings | `GITHUB_TOKEN` env var |
 | State passphrase | your password manager | `TF_VAR_state_passphrase` env var |
 | Tailscale auth key for the host (not ephemeral) | Tailscale admin → Settings → Keys | `ts_authkey_host` (optional: or run `sudo tailscale up --ssh --hostname platform` on the Droplet later) |
-| Tailscale auth key per **private app** (not ephemeral), and **MagicDNS + HTTPS Certificates** enabled in the tailnet's DNS settings | Tailscale admin | `ts_authkey_apps = { barnbooks = "tskey-auth-…" }`, **required**: an app's sidecar can't use a login link (see the gotchas) |
+| Tailscale auth key per **private app** (not ephemeral), and **MagicDNS + HTTPS Certificates** enabled in the tailnet's DNS settings | Tailscale admin | `ts_authkey_apps = { barnbooks = "tskey-auth-…", farm = "tskey-auth-…" }`, **required**: an app's sidecar can't use a login link (see the gotchas) |
 | Healthchecks.io: "platform backups" (period 1h, grace 2h) and "restore test" (period 1 week, grace 1 day) | healthchecks.io | `hc_backup_url`, `hc_restore_url` (optional) |
 
 **Create everything**
@@ -86,7 +88,7 @@ The volume and the backup bucket refuse to be destroyed by OpenTofu.
 5. In the Tailscale admin console, **disable key expiry** on the `platform` machine and each app's machine (e.g. `barnbooks`). Otherwise they need logging in again after about six months.
 6. Once `ssh <admin_user>@platform.<your-tailnet>.ts.net` works, set `admin_cidrs = []` and `tofu apply` to close port 22. From then on, reach the Droplet over Tailscale, including for `./bootstrap.sh --admin platform.<your-tailnet>.ts.net`.
 
-barnbooks is then at `https://barnbooks.<your-tailnet>.ts.net` on your devices, and farm-site at `farm_site_domain`. The first request to a private app can take 10–20 seconds while its certificate is issued.
+barnbooks is then at `https://barnbooks.<your-tailnet>.ts.net` and the farm admin at `https://farm-admin.<your-tailnet>.ts.net` on your devices, and farm-site at `farm_site_domain`. The first request to a private app can take 10–20 seconds while its certificate is issued.
 
 **Changing settings later:** edit `terraform.tfvars`, `tofu apply`, then `./bootstrap.sh --admin <host>` to copy the new `.env` and re-run provision.sh. Running containers keep their old settings until recreated: run `sudo platform-compose up -d` on the Droplet, which recreates only the services whose settings changed.
 

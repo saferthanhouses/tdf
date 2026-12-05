@@ -1,0 +1,101 @@
+// The farm database's tables, and a Kysely instance for a given connection. src/db.ts makes the
+// app's instance from the environment; tests make their own.
+import { Kysely, PostgresDialect, type ColumnType, type Generated } from 'kysely'
+import pg from 'pg'
+
+// numeric (avg_weight_lb) as a JS number rather than a string. Weights are small, so float is exact enough.
+pg.types.setTypeParser(pg.types.builtins.NUMERIC, (value: string) => Number.parseFloat(value))
+
+export interface SubscriberTable {
+	id: Generated<number>
+	// Stored trimmed and lowercased, so the unique constraint catches the same address typed differently.
+	email: string
+	// The page the form was submitted from, e.g. "/" or "/markets".
+	source: string | null
+	// For unsubscribe links in the emails we send.
+	unsubscribe_token: Generated<string>
+	created_at: ColumnType<Date, never, never>
+	unsubscribed_at: Date | null
+}
+
+export type RunStatus = 'draft' | 'open' | 'closed' | 'done'
+export type MenuPricing = 'fixed' | 'per_lb'
+export type OrderStatus = 'pending' | 'confirmed' | 'failed' | 'cancelled' | 'fulfilled' | 'no_show'
+
+export interface DeliveryRunTable {
+	id: Generated<number>
+	name: string
+	order_deadline: Date
+	status: ColumnType<RunStatus, RunStatus | undefined, RunStatus>
+	deposit_cents: number // also the order minimum
+	opened_at: Date | null
+	closed_at: Date | null
+	created_at: ColumnType<Date, never, never>
+}
+
+export interface StopTable {
+	id: Generated<number>
+	run_id: number
+	name: string
+	address: string
+	pickup_start: Date
+	pickup_end: Date
+	sort: ColumnType<number, number | undefined, number>
+}
+
+export interface RunMenuItemTable {
+	run_id: number
+	square_item_id: string
+	square_variation_id: string
+	item_name: string
+	variation_name: string
+	description: string | null
+	image_urls: ColumnType<string[], string, string> // jsonb; written as JSON text
+	pricing: MenuPricing
+	unit_price_cents: number
+	avg_weight_lb: number | null
+	est_price_cents: number
+	max_qty: number | null
+	sold_out: ColumnType<boolean, boolean | undefined, boolean>
+	sort: number
+}
+
+export interface OrderTable {
+	id: Generated<string>
+	short_code: string
+	run_id: number
+	stop_id: number
+	name: string
+	email: string
+	phone: string
+	est_total_cents: number
+	deposit_cents: number
+	square_payment_id: string | null
+	status: ColumnType<OrderStatus, OrderStatus | undefined, OrderStatus>
+	created_at: ColumnType<Date, never, never>
+}
+
+export interface OrderLineTable {
+	order_id: string
+	square_variation_id: string
+	qty: number
+	item_name: string
+	variation_name: string
+	pricing: MenuPricing
+	unit_price_cents: number
+	avg_weight_lb: number | null
+	est_price_cents: number
+}
+
+export interface Database {
+	subscriber: SubscriberTable
+	delivery_runs: DeliveryRunTable
+	stops: StopTable
+	run_menu_items: RunMenuItemTable
+	orders: OrderTable
+	order_lines: OrderLineTable
+}
+
+export function createDb(config: pg.PoolConfig) {
+	return new Kysely<Database>({ dialect: new PostgresDialect({ pool: new pg.Pool(config) }) })
+}

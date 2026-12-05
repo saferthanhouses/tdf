@@ -17,6 +17,7 @@ PROJECT=platform-e2e
 NETWORK=${PROJECT}_backend
 WEB_PORT=${E2E_WEB_PORT:-18081}
 FARM_API_PORT=${E2E_FARM_API_PORT:-18082}
+FARM_ADMIN_PORT=${E2E_FARM_ADMIN_PORT:-18084}
 TMP=$(mktemp -d)
 S3_USER=e2es3admin
 S3_PASS=e2es3password12345
@@ -95,6 +96,8 @@ services:
     ports: ["127.0.0.1:$WEB_PORT:80"]
   farm-api:
     ports: ["127.0.0.1:$FARM_API_PORT:3002"]
+  farm-admin:
+    ports: ["127.0.0.1:$FARM_ADMIN_PORT:3003"] # in production only the ts-farm sidecar reaches it
 volumes:
   s3-data: {}
 EOF
@@ -167,6 +170,28 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:$FARM_AP
 	-d 'List-Unsubscribe=One-Click')
 [[ $code == 200 && $(psql_super -d farm -c "SELECT count(*) FROM subscriber WHERE unsubscribed_at IS NOT NULL") == 1 ]] &&
 	pass "one-click unsubscribe as farm_app" || fail "unsubscribe returned $code"
+
+step "farm admin"
+quiet platform-compose up -d farm-admin
+networks=$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' "$(platform-compose ps -q farm-admin)")
+[[ $networks == *"${PROJECT}_farm-admin"* && $networks == *"${PROJECT}_backend"* && $networks != *"${PROJECT}_public"* ]] &&
+	pass "farm-admin is on backend and farm-admin, not public: Caddy can't reach it" || fail "farm-admin networks: $networks"
+ADMIN="http://127.0.0.1:$FARM_ADMIN_PORT"
+for _ in $(seq 1 30); do curl -sf -o /dev/null "$ADMIN/runs" && break; sleep 1; done
+admin_post() { curl -s -o /dev/null -w '%{redirect_url}' -X POST "$ADMIN$1" -H "origin: $ADMIN" --data "$2"; }
+run_url=$(admin_post /runs 'name=E2E+run&order_deadline=2099-01-10T20:00&deposit=25')
+[[ $run_url == *"/runs/"*"notice="* ]] && pass "creates a draft run through the admin form" || fail "create run redirected to: $run_url"
+run_path=$(sed -E 's#^https?://[^/]+##; s#\?.*##' <<<"$run_url")
+[[ $(admin_post "$run_path/stops" 'name=Bushwick&address=Maria+Hernandez+Park&pickup_start=2099-01-12T10:00&pickup_end=2099-01-12T12:00') == *"notice=Stop"* ]] &&
+	pass "adds a stop" || fail "add stop failed"
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$ADMIN/runs" -H 'origin: https://evil.example' --data 'name=x')
+[[ $code == 403 ]] && pass "refuses a form posted from another site" || fail "cross-site post returned $code"
+[[ $(curl -s "$ADMIN$run_path/menu" -o /dev/null -w '%{redirect_url}') == *"Square+isn"* ]] &&
+	pass "without Square settings, Open ordering says what's missing" || fail "menu preview without Square didn't explain"
+# Personal data on an order, for the sanitize check below.
+psql_super -d farm -c "INSERT INTO orders (short_code, run_id, stop_id, name, email, phone, est_total_cents, deposit_cents, square_payment_id)
+	SELECT 'E2ETST', r.id, s.id, 'Dave Testperson', 'dave.testperson@example.org', '917-555-0123', 4000, 2500, 'pay_testperson'
+	FROM delivery_runs r JOIN stops s ON s.run_id = r.id LIMIT 1" && pass "an order with a customer's details"
 
 # A third database with no sanitize script.
 psql_super -c "CREATE DATABASE scratch" && psql_super -d scratch -c "CREATE TABLE t (i int); INSERT INTO t VALUES (1)"

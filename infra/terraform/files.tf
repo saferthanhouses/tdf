@@ -22,6 +22,7 @@ resource "local_sensitive_file" "platform_env" {
     hc_backup_url      = var.hc_backup_url
     farm_site_domain   = var.farm_site_domain
     acme_email         = var.acme_email
+    square             = var.farm_square
   })
 }
 

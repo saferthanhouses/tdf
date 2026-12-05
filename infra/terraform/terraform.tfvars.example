@@ -38,6 +38,16 @@ restore_test_do_token = "dop_v1_..."
 
 # Optional until set up (see infra/platform/README.md):
 # ts_authkey_host = "tskey-auth-..."
-# ts_authkey_apps = { barnbooks = "tskey-auth-..." }
+# ts_authkey_apps = { barnbooks = "tskey-auth-...", farm = "tskey-auth-..." }   # farm: the farm admin
 # hc_backup_url   = "https://hc-ping.com/..."
 # hc_restore_url  = "https://hc-ping.com/..."
+# Farm online ordering (online-ordering-menu-spec.md). Attribute IDs: npm run farm:square:setup.
+# farm_square = {
+#   access_token          = "EAAA..."
+#   environment           = "production"
+#   online_location_id    = "L..."      # the "Online orders" location
+#   attr_orderable_id     = "..."
+#   attr_maxqty_id        = "..."
+#   attr_avgweight_id     = "..."
+#   default_deposit_cents = 2500        # optional
+# }

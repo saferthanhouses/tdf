@@ -6,6 +6,7 @@
 #   backend   - Postgres and the services that talk to it. Postgres publishes no ports.
 #   public    - the edge Caddy and public sites. Only Caddy publishes ports (80/443).
 #   barnbooks - the barnbooks web app, its API, and its Tailscale sidecar. Nothing published.
+#   farm-admin - the farm admin and its Tailscale sidecar (ts-farm). Not on public: Caddy can't reach it.
 #   farm-api is on backend and public: Caddy sends <farm site>/api/* to it.
 name: platform
 
@@ -177,6 +178,51 @@ services:
     networks: [backend]
     logging: *logging
 
+  # --- farm admin (private) ---------------------------------------------------------------------
+  # Runs, stops and opening ordering for online pre-orders. Same image as farm-api, but NOT on the
+  # public network: Caddy can't reach it, only the ts-farm sidecar can. No login of its own.
+  farm-admin:
+    image: platform/farm-api
+    restart: unless-stopped
+    command: ["node_modules/.bin/tsx", "apps/farm-api/admin.ts"]
+    environment:
+      <<: *farm-db
+      PORT: "3002" # unused by the admin
+      ADMIN_PORT: "3003"
+      # Optional until Square is set up: Open ordering says which are missing.
+      SQUARE_ACCESS_TOKEN: ${SQUARE_ACCESS_TOKEN:-}
+      SQUARE_ENV: ${SQUARE_ENV:-production}
+      SQUARE_ONLINE_LOCATION_ID: ${SQUARE_ONLINE_LOCATION_ID:-}
+      SQUARE_ATTR_ORDERABLE_ID: ${SQUARE_ATTR_ORDERABLE_ID:-}
+      SQUARE_ATTR_MAXQTY_ID: ${SQUARE_ATTR_MAXQTY_ID:-}
+      SQUARE_ATTR_AVGWEIGHT_ID: ${SQUARE_ATTR_AVGWEIGHT_ID:-}
+      DEFAULT_DEPOSIT_CENTS: ${DEFAULT_DEPOSIT_CENTS:-}
+    depends_on:
+      db: { condition: service_healthy }
+    mem_limit: 256m
+    networks: [backend, farm-admin] # backend also gives it the internet, for Square
+    logging: *logging
+
+  # Serves https://farm-admin.<tailnet>.ts.net to devices on your tailnet only. The service is
+  # ts-farm so deploy.sh and the env file use TS_AUTHKEY_FARM.
+  ts-farm:
+    image: tailscale/tailscale:stable
+    profiles: [tailscale]
+    restart: unless-stopped
+    hostname: farm-admin
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY_FARM:-}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/serve.json
+      TS_USERSPACE: "true"
+    volumes:
+      - ts-farm-state:/var/lib/tailscale
+      - ./tailscale/farm.json:/config/serve.json:ro
+    depends_on: [farm-admin]
+    mem_limit: 128m
+    networks: [farm-admin]
+    logging: *logging
+
 networks:
   backend:
     ipam:
@@ -184,6 +230,7 @@ networks:
         - subnet: 172.30.0.0/24   # pg_hba.conf allows this range
   public: {}
   barnbooks: {}
+  farm-admin: {}
 
 volumes:
   pgdata: {}   # used when PGDATA_DIR=pgdata (local tests); production binds the Block Volume
@@ -191,3 +238,4 @@ volumes:
   caddy-data: {}
   caddy-config: {}
   ts-barnbooks-state: {}
+  ts-farm-state: {}

@@ -130,6 +130,25 @@ variable "acme_email" {
   }
 }
 
+variable "farm_square" {
+  description = "Square settings for farm online ordering (online-ordering-menu-spec.md): an access token, the \"Online orders\" location, and the attribute IDs printed by npm run farm:square:setup. Null: the farm admin works, but Open ordering says Square isn't set up."
+  type = object({
+    access_token          = string
+    environment           = optional(string, "production")
+    online_location_id    = string
+    attr_orderable_id     = string
+    attr_maxqty_id        = string
+    attr_avgweight_id     = string
+    default_deposit_cents = optional(number)
+  })
+  default   = null
+  sensitive = true
+  validation {
+    condition     = var.farm_square == null ? true : contains(["production", "sandbox"], var.farm_square.environment)
+    error_message = "farm_square.environment must be \"production\" or \"sandbox\"."
+  }
+}
+
 variable "db_mem_limit" {
   type    = string
   default = "1g"
