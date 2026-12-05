@@ -207,6 +207,25 @@ run "passwords_per_app" {
   }
 }
 
+run "farm_online_ordering_off_by_default" {
+  command = plan
+  assert {
+    condition     = strcontains(local_sensitive_file.platform_env.content, "\nONLINE_ORDERING_ENABLED=false\n")
+    error_message = "Customer ordering must stay off unless farm_online_ordering is set."
+  }
+}
+
+run "farm_online_ordering_on" {
+  command = plan
+  variables {
+    farm_online_ordering = true
+  }
+  assert {
+    condition     = strcontains(local_sensitive_file.platform_env.content, "\nONLINE_ORDERING_ENABLED=true\n")
+    error_message = "farm_online_ordering = true must turn ordering on."
+  }
+}
+
 run "farm_square_unset" {
   command = plan
   assert {

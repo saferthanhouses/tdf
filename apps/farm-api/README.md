@@ -4,7 +4,7 @@ The farm website's backend. It owns the `farm` Postgres database and runs as two
 
 | Process | Entry | Reachable from | What it does |
 |---|---|---|---|
-| **farm-api** | `index.ts`, port 3002 | the internet, as `<farm site>/api/*` through Caddy | email signups and unsubscribes; customer ordering comes later |
+| **farm-api** | `index.ts`, port 3002 | the internet, as `<farm site>/api/*` through Caddy | email signups and unsubscribes; customer ordering (`src/ordering`) |
 | **farm-admin** | `admin.ts`, port 3003 | **your tailnet only**: `https://farm-admin.<tailnet>.ts.net` | delivery runs, stops, opening ordering |
 
 Online ordering follows `online-ordering-menu-spec.md` (repo root).
@@ -16,6 +16,21 @@ The admin has no login: Tailscale is the access control. The `farm-admin` contai
 - **Runs:** create a draft run (name, order deadline, deposit), then add and order its stops (name, address, pickup window). Times are entered and shown in New York time. Only drafts can be edited.
 - **Open ordering:** pulls the catalog from Square and previews the menu. It also lists the variations marked "Available to order online" that were left out, and why (no average weight for a per-lb item, not at the Online orders location, variable pricing…). Confirming writes the menu into the run and opens it. If Square changed since the preview, it shows you the preview again.
 - **Refresh the menu:** the same, for an open run with no orders yet. From the first order the menu is frozen.
+
+## Customer ordering
+
+Off unless `ONLINE_ORDERING_ENABLED=true` (`farm_online_ordering` in `terraform.tfvars`). **Keep it off in production until deposits are taken:** until then an order is saved as `pending` with no payment.
+
+- **`GET /api/order-menu`:** the earliest open run whose deadline hasn't passed, with its stops and menu, plus display text (New York dates, per-lb estimates). Returns `{ enabled: false }` while ordering is off.
+- **`POST /api/orders`** `{ runId, stopId, lines: [{ variationId, qty }], name, email, phone, idempotencyKey }`. Everything is checked against server data, because the page may be stale:
+  - the run is open and the deadline hasn't passed, checked at submit
+  - the stop is on the run
+  - each item is on the run's menu and not sold out, including a **live check with Square** at the Online orders location, which also marks the item sold out in the menu
+  - each quantity is between 1 and the item's max
+  - the estimate is at least the deposit
+
+  It returns 201 with the order and its 6-character order number. A refusal is 409 (the run or menu changed), 422 (fix the input) or 503 (try again), with `error`, `code`, and the affected `variationIds` where there are any. The same `idempotencyKey` always returns the same order, even when sent twice at once.
+- Orders need Square: with ordering on but Square not configured, orders are refused.
 
 ## Square setup
 
