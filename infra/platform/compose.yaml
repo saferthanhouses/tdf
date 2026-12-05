@@ -130,11 +130,38 @@ services:
     logging: *logging
 
   farm-site:
-    build: ../../apps/farm-site
+    build:
+      context: ../../apps/farm-site
+      # The last good online menu (see farm-menu-rebuild.sh); empty until the first successful pull.
+      additional_contexts:
+        menu: ${STATE_DIR:-/opt/platform/state}/farm-menu
     image: platform/farm-site
     restart: unless-stopped
     mem_limit: 64m
     networks: [public]
+    logging: *logging
+
+  # Pulls the farm site's online menu from Square into $STATE_DIR/farm-menu/menu.json, replacing it
+  # only when the pull succeeds. Run by farm-menu-rebuild.sh, which then rebuilds farm-site.
+  # Square settings are optional: without them the pull fails with a clear message and the site
+  # keeps its last menu.
+  farm-menu-pull:
+    build:
+      context: ../../apps/farm-site
+      target: menu-pull
+    image: platform/farm-menu-pull
+    profiles: [tools]
+    environment:
+      SQUARE_ACCESS_TOKEN: ${SQUARE_ACCESS_TOKEN:-}
+      SQUARE_ENV: ${SQUARE_ENV:-production}
+      SQUARE_LOCATION_ID: ${SQUARE_LOCATION_ID:-}
+      SQUARE_ATTR_ORDERABLE_ID: ${SQUARE_ATTR_ORDERABLE_ID:-}
+      SQUARE_ATTR_MAXQTY_ID: ${SQUARE_ATTR_MAXQTY_ID:-}
+      MENU_FILE: /menu/menu.json
+    volumes:
+      - ${STATE_DIR:-/opt/platform/state}/farm-menu:/menu
+    mem_limit: 512m
+    networks: [public] # needs the internet to reach Square
     logging: *logging
 
   # Email signups from the farm site. Public through Caddy, so it gets its own database and roles.

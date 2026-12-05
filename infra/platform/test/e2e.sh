@@ -7,9 +7,10 @@
 #
 # Runs as compose project "platform-e2e" with its own volumes; it doesn't touch the dev database.
 # Covers: the Postgres image, WAL archiving and pgBackRest backups to S3, create-app-db.sh, migrations,
-# the API and web containers, check-backup-freshness.sh, and restore-test.sh (refusing an unreviewed
-# database, then restoring, sanitizing and uploading dumps). Not covered: Tailscale, Caddy's public
-# certificates, the DigitalOcean Droplet lifecycle, real Spaces.
+# the API and web containers, check-backup-freshness.sh, restore-test.sh (refusing an unreviewed
+# database, then restoring, sanitizing and uploading dumps), and the farm site's menu rebuild (failing
+# without Square, building from the last good menu). Not covered: Tailscale, Caddy's public
+# certificates, the DigitalOcean Droplet lifecycle, real Spaces, a real Square account.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
@@ -17,6 +18,7 @@ PROJECT=platform-e2e
 NETWORK=${PROJECT}_backend
 WEB_PORT=${E2E_WEB_PORT:-18081}
 FARM_API_PORT=${E2E_FARM_API_PORT:-18082}
+FARM_SITE_PORT=${E2E_FARM_SITE_PORT:-18083}
 TMP=$(mktemp -d)
 S3_USER=e2es3admin
 S3_PASS=e2es3password12345
@@ -95,6 +97,8 @@ services:
     ports: ["127.0.0.1:$WEB_PORT:80"]
   farm-api:
     ports: ["127.0.0.1:$FARM_API_PORT:3002"]
+  farm-site:
+    ports: ["127.0.0.1:$FARM_SITE_PORT:80"]
 volumes:
   s3-data: {}
 EOF
@@ -122,7 +126,8 @@ psql_super() { platform-compose exec -T -u postgres db psql -v ON_ERROR_STOP=1 -
 
 # --- Stack ------------------------------------------------------------------------------------
 step "Building images"
-platform-compose build -q db barnbooks-api barnbooks-web farm-api
+mkdir -p "$TMP/state/farm-menu" # farm-site's menu build context (see compose.yaml)
+platform-compose --profile tools build -q db barnbooks-api barnbooks-web farm-api farm-site farm-menu-pull
 
 step "S3 gateway (Spaces stand-in)"
 quiet platform-compose up -d s3
@@ -167,6 +172,27 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:$FARM_AP
 	-d 'List-Unsubscribe=One-Click')
 [[ $code == 200 && $(psql_super -d farm -c "SELECT count(*) FROM subscriber WHERE unsubscribed_at IS NOT NULL") == 1 ]] &&
 	pass "one-click unsubscribe as farm_app" || fail "unsubscribe returned $code"
+
+step "farm site online menu"
+# Square isn't configured here, so every pull fails: the rebuild must say so and leave the site alone.
+rebuild() { FARM_MENU_LOG=$TMP/farm-menu.log "$ROOT/infra/platform/farm-menu-rebuild.sh" >/dev/null 2>"$TMP/rebuild.err"; }
+if rebuild; then fail "rebuild succeeded without Square settings"
+elif grep -q "FAILED: menu pull (Missing or invalid Square settings:)" "$TMP/farm-menu.log"; then pass "rebuild without Square fails and logs why"
+else fail "unexpected rebuild failure: $(cat "$TMP/farm-menu.log" "$TMP/rebuild.err" | tail -5)"; fi
+[[ ! -e $TMP/state/farm-menu/menu.json ]] && pass "no menu written" || fail "a failed pull wrote menu.json"
+
+# The last good menu, as a successful pull would have left it.
+cat >"$TMP/state/farm-menu/menu.json" <<'EOF'
+{ "generatedAt": "2026-12-05T10:00:00.000Z", "locationId": "LTEST", "items": [ { "id": "I1", "name": "E2E Pot Pie",
+  "description": null, "imageUrls": [], "variations": [ { "id": "V1", "name": "Family", "priceCents": 3600, "currency": "USD", "maxQty": 4 } ] } ] }
+EOF
+quiet platform-compose build -q farm-site && quiet platform-compose up -d --no-deps --wait farm-site
+order=$(curl -s "http://127.0.0.1:$FARM_SITE_PORT/order/")
+[[ $order == *"E2E Pot Pie"* && $order == *'max="4"'* ]] && pass "farm-site builds /order from the last good menu" ||
+	fail "/order doesn't show the menu: ${order:0:200}"
+rebuild || true
+order=$(curl -s "http://127.0.0.1:$FARM_SITE_PORT/order/")
+[[ $order == *"E2E Pot Pie"* ]] && pass "a failed rebuild keeps the last good menu live" || fail "menu lost after a failed rebuild"
 
 # A third database with no sanitize script.
 psql_super -c "CREATE DATABASE scratch" && psql_super -d scratch -c "CREATE TABLE t (i int); INSERT INTO t VALUES (1)"

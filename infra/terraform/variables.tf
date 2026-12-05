@@ -130,6 +130,23 @@ variable "acme_email" {
   }
 }
 
+variable "farm_square" {
+  description = "Square settings for the farm site's online menu (see apps/farm-site/README.md): an ITEMS_READ access token, the location, and the attribute IDs printed by npm run farm:square:setup. Null: the daily menu pull fails with a clear log line and the site keeps its last menu."
+  type = object({
+    access_token      = string
+    environment       = optional(string, "production")
+    location_id       = string
+    attr_orderable_id = string
+    attr_maxqty_id    = string
+  })
+  default   = null
+  sensitive = true
+  validation {
+    condition     = var.farm_square == null ? true : contains(["production", "sandbox"], var.farm_square.environment)
+    error_message = "farm_square.environment must be \"production\" or \"sandbox\"."
+  }
+}
+
 variable "db_mem_limit" {
   type    = string
   default = "1g"

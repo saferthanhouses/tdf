@@ -55,6 +55,9 @@ if [[ ${SKIP_PULL:-0} != 1 ]]; then
 fi
 
 log "Building images"
+# farm-site builds with the last good online menu from here (farm-menu-rebuild.sh); the build needs
+# the directory even before the first pull.
+install -d -m 755 "${STATE_DIR:-/opt/platform/state}/farm-menu"
 platform-compose --profile tools build --pull
 
 log "Starting Postgres"

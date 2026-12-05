@@ -2,3 +2,6 @@ node_modules
 dist
 .astro
 **/*.swp
+# Only the "menu" build context supplies the menu (see Dockerfile), never a local pull
+src/data/menu.json
+src/data/menu.json.*.tmp

@@ -41,3 +41,11 @@ restore_test_do_token = "dop_v1_..."
 # ts_authkey_apps = { barnbooks = "tskey-auth-..." }
 # hc_backup_url   = "https://hc-ping.com/..."
 # hc_restore_url  = "https://hc-ping.com/..."
+# Farm site online menu (apps/farm-site/README.md). The attribute IDs come from npm run farm:square:setup.
+# farm_square = {
+#   access_token      = "EAAA..."   # ITEMS_READ is enough
+#   environment       = "production"
+#   location_id       = "L..."
+#   attr_orderable_id = "..."
+#   attr_maxqty_id    = "..."
+# }

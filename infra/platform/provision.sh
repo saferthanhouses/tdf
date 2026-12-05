@@ -153,7 +153,7 @@ chmod 755 /usr/local/bin/platform-compose
 
 # ---------------------------------------------------------------------------------------------
 log "Postgres tuning and pgBackRest config -> $STATE_DIR"
-install -d -m 755 "$STATE_DIR" "$STATE_DIR/postgres"
+install -d -m 755 "$STATE_DIR" "$STATE_DIR/postgres" "$STATE_DIR/farm-menu"
 install -d -m 750 -o 999 -g 999 "$STATE_DIR/pgbackrest"
 
 # Postgres shares the Droplet with the apps: size its memory from the container limit.
@@ -220,10 +220,13 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 0 2 * * 0    root  platform-compose exec -T -u postgres db pgbackrest --stanza=main --type=full backup >>/var/log/platform-backup.log 2>&1
 0 2 * * 1-6  root  platform-compose exec -T -u postgres db pgbackrest --stanza=main --type=diff backup >>/var/log/platform-backup.log 2>&1
 15 * * * *   root  /opt/platform/repo/infra/postgres/check-backup-freshness.sh >>/var/log/platform-backup.log 2>&1
+# Farm site online menu from Square, 10:00 UTC (5 or 6am in New York). One line per run in farm-menu.log;
+# details of a failure go to farm-menu-cron.log.
+0 10 * * *   root  /opt/platform/repo/infra/platform/farm-menu-rebuild.sh >/dev/null 2>>/var/log/farm-menu-cron.log
 EOF
 chmod 644 /etc/cron.d/platform
 cat >/etc/logrotate.d/platform <<'EOF'
-/var/log/platform-backup.log {
+/var/log/platform-backup.log /var/log/farm-menu.log /var/log/farm-menu-cron.log {
 	weekly
 	rotate 8
 	compress

@@ -37,7 +37,7 @@ variables {
   backup_region         = "sfo3"
   admin_cidrs           = []
   ssh_key_fingerprint   = ""
-  app_databases         = ["barnbooks"]
+  app_databases         = ["barnbooks", "farm"]
   ts_authkey_host       = ""
   ts_authkey_apps       = {}
   hc_backup_url         = ""
@@ -205,6 +205,52 @@ run "passwords_per_app" {
     condition     = alltrue([for p in random_password.app_role : p.length == 32 && !p.special])
     error_message = "Passwords must be 32 characters with no specials, to pass the scripts' character check."
   }
+}
+
+run "farm_square_unset" {
+  command = plan
+  assert {
+    condition = alltrue([
+      for line in ["\nSQUARE_ACCESS_TOKEN=\n", "\nSQUARE_ENV=production\n", "\nSQUARE_LOCATION_ID=\n"] :
+      strcontains(local_sensitive_file.platform_env.content, line)
+    ])
+    error_message = "Without farm_square, the Square lines must be present but empty."
+  }
+}
+
+run "farm_square_set" {
+  command = plan
+  variables {
+    farm_square = {
+      access_token      = "EAAA-test-token"
+      environment       = "sandbox"
+      location_id       = "LTEST"
+      attr_orderable_id = "ORDERABLE_ID"
+      attr_maxqty_id    = "MAXQTY_ID"
+    }
+  }
+  assert {
+    condition = alltrue([
+      for line in ["\nSQUARE_ACCESS_TOKEN=EAAA-test-token\n", "\nSQUARE_ENV=sandbox\n", "\nSQUARE_LOCATION_ID=LTEST\n",
+      "\nSQUARE_ATTR_ORDERABLE_ID=ORDERABLE_ID\n", "\nSQUARE_ATTR_MAXQTY_ID=MAXQTY_ID\n"] :
+      strcontains(local_sensitive_file.platform_env.content, line)
+    ])
+    error_message = "farm_square must reach the env file the menu pull reads."
+  }
+}
+
+run "rejects_unknown_square_environment" {
+  command = plan
+  variables {
+    farm_square = {
+      access_token      = "EAAA-test-token"
+      environment       = "staging"
+      location_id       = "LTEST"
+      attr_orderable_id = "ORDERABLE_ID"
+      attr_maxqty_id    = "MAXQTY_ID"
+    }
+  }
+  expect_failures = [var.farm_square]
 }
 
 run "same_region_rejected" {

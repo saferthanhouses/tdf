@@ -90,6 +90,8 @@ npm run farm:site           # then open /order
 
 If a pull fails (a bad token, Square down, a response it can't read), it exits non-zero and leaves the existing `menu.json` as it was. An empty menu is allowed, with a warning. Tests: `npm test -w farm-site`.
 
+**In production** the Droplet pulls and rebuilds the site every morning, and on demand with `sudo /opt/platform/repo/infra/platform/farm-menu-rebuild.sh`. So after ticking or unticking an item in Square, it's on the site by the next morning, or straight away if you run that. Details: "Farm site online menu" in `infra/platform/README.md`.
+
 ## Adding interactivity
 
 Three levels, use the lightest that works:
