@@ -2,6 +2,8 @@ import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
+import type { OrderMenu } from './ordering/menu.js'
+import { OrderError, orderInput, type OrderInput, type PlacedOrder } from './ordering/orders.js'
 import { RateLimiter } from './rateLimit.js'
 
 // Public API for the farm website, served under /api on the site's own domain (see the Caddyfile),
@@ -29,11 +31,21 @@ export type Signup = Pick<z.infer<typeof signup>, 'email' | 'source'>
 // The subscriber's unsubscribe_token, from the link in our emails.
 const token = z.uuid()
 
+// Customer ordering (src/ordering). Off unless enabled, so it can ship before payments do.
+export interface OrderingDeps {
+	enabled: boolean
+	menu: () => Promise<OrderMenu>
+	// Throws OrderError when a rule is broken
+	place: (input: OrderInput) => Promise<PlacedOrder>
+	limiter?: RateLimiter
+}
+
 export interface Deps {
 	subscribe: (signup: Signup) => Promise<void>
 	// False if no subscriber has this token.
 	unsubscribe: (token: string) => Promise<boolean>
 	limiter?: RateLimiter
+	ordering?: OrderingDeps
 }
 
 // Browsers without JavaScript post the form normally and land on a thank-you page. The site's script
@@ -60,10 +72,39 @@ function clientIp(c: Context) {
 	return c.req.header('x-forwarded-for')?.split(',').pop()?.trim() || 'local'
 }
 
-export function createApp({ subscribe, unsubscribe, limiter = new RateLimiter(10, 10 * 60_000) }: Deps) {
+export function createApp({ subscribe, unsubscribe, limiter = new RateLimiter(10, 10 * 60_000), ordering }: Deps) {
 	const app = new Hono().basePath('/api')
+	const orderLimiter = ordering?.limiter ?? new RateLimiter(20, 10 * 60_000)
 
 	app.get('/health', c => c.json({ ok: true }))
+
+	// What /order shows: the open run with its stops and menu, or none. Never cached: sold-out
+	// status and the deadline change.
+	app.get('/order-menu', async c => {
+		c.header('Cache-Control', 'no-store')
+		if (!ordering?.enabled) return c.json({ enabled: false, run: null })
+		return c.json({ enabled: true, ...(await ordering.menu()) })
+	})
+
+	app.post('/orders', bodyLimit({ maxSize: 32 * 1024 }), async c => {
+		if (!ordering?.enabled) {
+			return c.json({ error: "Online ordering isn't open yet.", code: 'ordering_disabled' }, 503)
+		}
+		if (!orderLimiter.allow(clientIp(c))) {
+			return c.json({ error: 'Too many orders from here. Please try again later.', code: 'rate_limited' }, 429)
+		}
+		const parsed = orderInput.safeParse(await c.req.json().catch(() => null))
+		if (!parsed.success) {
+			const issue = parsed.error.issues[0]
+			return c.json({ error: issue?.message ?? 'Invalid order', code: 'invalid', field: issue?.path.join('.') }, 422)
+		}
+		try {
+			return c.json(await ordering.place(parsed.data), 201)
+		} catch (err) {
+			if (err instanceof OrderError) return c.json({ error: err.message, code: err.code, ...err.details }, err.status)
+			throw err
+		}
+	})
 
 	app.post('/subscribe', bodyLimit({ maxSize: 4 * 1024 }), async c => {
 		if (!limiter.allow(clientIp(c))) return respond(c, 429, 'Too many signups from here. Please try again later.')
