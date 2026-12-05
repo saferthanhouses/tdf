@@ -1,0 +1,153 @@
+---
+// The online-order menu, built from src/data/menu.json (pulled from Square by npm run menu:pull).
+// Items, prices and limits come from Square; nothing here talks to Square in the browser. Checkout
+// comes later: it will send only { variationId, quantity }[] and let Square price the order.
+import PageLayout from "@/layouts/PageLayout.astro";
+import { readMenu } from "@/lib/menu";
+import { site } from "@/site.config";
+
+const menu = await readMenu();
+
+const money = (cents: number, currency: string) =>
+  new Intl.NumberFormat("en-US", { style: "currency", currency }).format(cents / 100);
+const updated =
+  menu &&
+  new Date(menu.generatedAt).toLocaleDateString("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    timeZone: "America/New_York",
+  });
+const orderEmail = `mailto:${site.email}?subject=${encodeURIComponent("Online order")}`;
+---
+
+<PageLayout
+  title="Order online"
+  eyebrow="Farm · Pre-order"
+  lede="Choose what you'd like and how many, and pick it up at market or the farm."
+>
+  {
+    !menu ? (
+      <p class="notice">
+        The online menu isn't available right now. See <a href="/markets">where to find us</a>, or{" "}
+        <a href={orderEmail}>email us</a> to order.
+      </p>
+    ) : !menu.items.length ? (
+      <p class="notice">
+        Nothing is available to order online right now. See <a href="/markets">where to find us</a>.
+      </p>
+    ) : (
+      <form class="menu" data-order-form>
+        {menu.items.map((item) => (
+          <section class="item">
+            {item.imageUrls[0] && <img class="photo" src={item.imageUrls[0]} alt="" loading="lazy" />}
+            <div class="details">
+              <h2>{item.name}</h2>
+              {item.description && <p class="description">{item.description}</p>}
+              <ul class="variations">
+                {item.variations.map((v) => (
+                  <li class="variation">
+                    <label for={`qty-${v.id}`}>
+                      <span class="variation-name">{v.name || item.name}</span>
+                      <span class="price">{money(v.priceCents, v.currency)}</span>
+                      {v.maxQty !== null && <span class="limit">Up to {v.maxQty} per order</span>}
+                    </label>
+                    <input
+                      id={`qty-${v.id}`}
+                      name={v.id}
+                      type="number"
+                      inputmode="numeric"
+                      min="0"
+                      max={v.maxQty ?? undefined}
+                      step="1"
+                      value="0"
+                    />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </section>
+        ))}
+      </form>
+    )
+  }
+
+  {menu && <p class="updated">Menu updated {updated}</p>}
+  {
+    menu?.items.length ? (
+      <p class="checkout-note">
+        Online checkout is coming soon. For now, <a href={orderEmail}>email us your order</a>.
+      </p>
+    ) : null
+  }
+</PageLayout>
+
+<script>
+  // Keep quantities whole numbers between 0 and the item's limit, whatever is typed or pasted.
+  for (const form of document.querySelectorAll<HTMLFormElement>("[data-order-form]")) {
+    form.addEventListener("submit", (event) => event.preventDefault()); // no checkout yet
+    form.addEventListener("change", (event) => {
+      const input = event.target;
+      if (!(input instanceof HTMLInputElement) || input.type !== "number") return;
+      const max = input.max === "" ? Infinity : Number(input.max);
+      const n = Math.floor(Number(input.value));
+      input.value = String(Number.isFinite(n) ? Math.min(Math.max(n, 0), max) : 0);
+    });
+  }
+</script>
+
+<style>
+  .notice {
+    max-width: var(--prose-width);
+    padding: var(--space-4);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+  }
+
+  .menu { display: grid; gap: var(--space-4); max-width: 860px; }
+  .item {
+    display: grid;
+    grid-template-columns: 180px minmax(0, 1fr);
+    gap: var(--space-4);
+    padding: var(--space-4);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+  }
+  .item:not(:has(.photo)) { grid-template-columns: minmax(0, 1fr); }
+  .photo { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius); }
+  .item h2 { margin-bottom: var(--space-2); }
+  .description { color: var(--color-text-muted); }
+
+  .variations { list-style: none; margin: 0; padding: 0; }
+  .variation {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding-block: var(--space-2);
+    border-top: 1px solid var(--color-border);
+  }
+  .variation label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); }
+  .variation-name { font-weight: 600; }
+  .price { color: var(--color-text); }
+  .limit { flex-basis: 100%; font-size: var(--text-sm); color: var(--color-text-muted); }
+  .variation input {
+    width: 5.5em;
+    padding: 0.4em 0.6em;
+    font: inherit;
+    color: var(--color-text);
+    background: var(--color-bg);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+  }
+  .variation input:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -1px; }
+
+  .updated, .checkout-note { margin-top: var(--space-4); color: var(--color-text-muted); font-size: var(--text-sm); }
+
+  @media (max-width: 600px) {
+    .item { grid-template-columns: minmax(0, 1fr); }
+    .photo { aspect-ratio: 16 / 9; }
+  }
+</style>
