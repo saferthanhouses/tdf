@@ -4,5 +4,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["index.ts", "kysely.config.ts", "src/**/*.ts", "migrations/**/*.ts"]
+  "include": ["*.ts", "src/**/*.ts", "scripts/**/*.ts", "migrations/**/*.ts"]
 }
