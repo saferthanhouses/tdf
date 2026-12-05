@@ -4,3 +4,6 @@ dist/
 .env
 .env.*
 .DS_Store
+# Pulled from Square by npm run menu:pull: a build artifact, never committed
+src/data/menu.json
+src/data/menu.json.*.tmp
