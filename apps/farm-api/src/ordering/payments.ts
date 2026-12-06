@@ -60,6 +60,9 @@ export function squareCharge(square: Pick<SquareClient, 'createPayment'>, locati
 		if (res.status >= 400 && res.status < 500) {
 			const error = ((res.body.errors as SquareErrorBody[] | undefined) ?? [])[0] ?? {}
 			const code = error.code ?? 'UNKNOWN'
+			// The order's key was used before with a different request (a retry with a new card
+			// token): the first attempt may have charged, so this is no proof of a decline.
+			if (code === 'IDEMPOTENCY_KEY_REUSED') return { outcome: 'unknown', detail: 'idempotency key reused with a different request' }
 			// Card problems are the customer's to fix. Anything else (a revoked token, a wrong
 			// location) is ours: say so, and log it loudly.
 			if (error.category !== 'PAYMENT_METHOD_ERROR' && !code.startsWith('CARD_TOKEN')) {

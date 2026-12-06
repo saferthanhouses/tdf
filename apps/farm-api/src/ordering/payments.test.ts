@@ -60,6 +60,11 @@ test("a refusal that isn't about the card (e.g. a revoked token) doesn't blame t
 	assert.match(result.outcome === 'declined' ? result.message : '', /payments aren't working/)
 })
 
+test('a reused payment key with a different request is unknown, not a decline: the first may have charged', async () => {
+	const result = await squareCharge({ createPayment: decline('INVALID_REQUEST_ERROR', 'IDEMPOTENCY_KEY_REUSED') }, 'ONLINE')(request)
+	assert.equal(result.outcome, 'unknown')
+})
+
 test('no answer, or a server error, is unknown: the order must stay pending', async () => {
 	const failing = squareCharge(
 		{

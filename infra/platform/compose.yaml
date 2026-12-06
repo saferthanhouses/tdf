@@ -167,6 +167,7 @@ services:
       SQUARE_ACCESS_TOKEN: ${SQUARE_ACCESS_TOKEN:-}
       SQUARE_ENV: ${SQUARE_ENV:-production}
       SQUARE_ONLINE_LOCATION_ID: ${SQUARE_ONLINE_LOCATION_ID:-}
+      SQUARE_APPLICATION_ID: ${SQUARE_APPLICATION_ID:-} # public: for the card form on /order
     depends_on:
       db: { condition: service_healthy }
     mem_limit: 256m

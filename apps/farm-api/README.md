@@ -19,7 +19,7 @@ The admin has no login: Tailscale is the access control. The `farm-admin` contai
 
 ## Customer ordering
 
-Off unless `ONLINE_ORDERING_ENABLED=true` (`farm_online_ordering` in `terraform.tfvars`). **Keep it off in production until deposits are taken:** until then an order is saved as `pending` with no payment.
+Off unless `ONLINE_ORDERING_ENABLED=true` (`farm_online_ordering` in `terraform.tfvars`). Turn it on once Square is set up (token, Online orders location, application ID) and a test order has gone through.
 
 - **`GET /api/order-menu`:** the earliest open run whose deadline hasn't passed, with its stops and menu, plus display text (New York dates, per-lb estimates). Returns `{ enabled: false }` while ordering is off.
 - **`POST /api/orders`** `{ runId, stopId, lines: [{ variationId, qty }], name, email, phone, idempotencyKey }`. Everything is checked against server data, because the page may be stale:
@@ -30,7 +30,11 @@ Off unless `ONLINE_ORDERING_ENABLED=true` (`farm_online_ordering` in `terraform.
   - the estimate is at least the deposit
 
   It returns 201 with the order and its 6-character order number. A refusal is 409 (the run or menu changed), 422 (fix the input) or 503 (try again), with `error`, `code`, and the affected `variationIds` where there are any. The same `idempotencyKey` always returns the same order, even when sent twice at once.
-- Orders need Square: with ordering on but Square not configured, orders are refused.
+- **The deposit:** after the checks, the order is saved as `pending` and the run's deposit is charged with Square's `CreatePayment` at the Online orders location. The order's ID is the payment's idempotency key and `reference_id`. The outcomes:
+  - **paid:** `confirmed`, with the payment ID
+  - **card declined:** `failed`, and a 402 with a message the customer can act on, e.g. CVV or ZIP. Their next try is a new attempt.
+  - **no answer from Square:** left `pending`, with a 503. Retrying the same attempt charges the same order again, so Square returns the first payment instead of charging twice.
+- Orders need Square: a token with ITEMS_READ and PAYMENTS_WRITE, the Online orders location, and `SQUARE_APPLICATION_ID` for the card form. With ordering on but any of these missing, orders are refused.
 
 ## Square setup
 

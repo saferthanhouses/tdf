@@ -244,6 +244,7 @@ run "farm_square_set" {
       access_token          = "EAAA-test-token"
       environment           = "sandbox"
       online_location_id    = "LONLINE"
+      application_id        = "sandbox-sq0idb-TEST"
       attr_orderable_id     = "ORDERABLE_ID"
       attr_maxqty_id        = "MAXQTY_ID"
       attr_avgweight_id     = "AVGWT_ID"
@@ -252,7 +253,7 @@ run "farm_square_set" {
   }
   assert {
     condition = alltrue([
-      for line in ["\nSQUARE_ACCESS_TOKEN=EAAA-test-token\n", "\nSQUARE_ENV=sandbox\n", "\nSQUARE_ONLINE_LOCATION_ID=LONLINE\n",
+      for line in ["\nSQUARE_ACCESS_TOKEN=EAAA-test-token\n", "\nSQUARE_ENV=sandbox\n", "\nSQUARE_ONLINE_LOCATION_ID=LONLINE\n", "\nSQUARE_APPLICATION_ID=sandbox-sq0idb-TEST\n",
         "\nSQUARE_ATTR_ORDERABLE_ID=ORDERABLE_ID\n", "\nSQUARE_ATTR_MAXQTY_ID=MAXQTY_ID\n", "\nSQUARE_ATTR_AVGWEIGHT_ID=AVGWT_ID\n",
       "\nDEFAULT_DEPOSIT_CENTS=2500\n"] :
       strcontains(local_sensitive_file.platform_env.content, line)
