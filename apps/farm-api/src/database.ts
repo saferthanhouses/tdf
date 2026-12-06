@@ -73,6 +73,8 @@ export interface OrderTable {
 	square_payment_id: string | null
 	status: ColumnType<OrderStatus, OrderStatus | undefined, OrderStatus>
 	created_at: ColumnType<Date, never, never>
+	// From the browser: a repeated submit with the same key returns this order instead of a new one
+	idempotency_key: string | null
 }
 
 export interface OrderLineTable {

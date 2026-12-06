@@ -16,6 +16,16 @@ x-logging: &logging
     max-size: 10m
     max-file: "3"
 
+# The farm database as farm_app, shared by farm-api, farm-admin and (as the owner) farm-migrate.
+x-farm-db: &farm-db
+  DB_HOST: db
+  DB_PORT: "5432"
+  DB_NAME: farm
+  DB_USER: farm_app
+  DB_PASSWORD: ${FARM_APP_PASSWORD:?set in the platform env file}
+  DB_SSLMODE: disable
+  PORT: "3002"
+
 services:
   db:
     build: ../postgres
@@ -130,29 +140,33 @@ services:
     networks: [public]
     logging: *logging
 
+  # Astro's Node server: static pages, plus /order rendered per request from farm-api.
   farm-site:
     build: ../../apps/farm-site
     image: platform/farm-site
     restart: unless-stopped
-    mem_limit: 64m
+    environment:
+      FARM_API_URL: http://farm-api:3002
+    mem_limit: 192m
     networks: [public]
     logging: *logging
 
-  # Email signups from the farm site. Public through Caddy, so it gets its own database and roles.
+  # Email signups and customer ordering for the farm site. Public through Caddy, so it gets its own
+  # database and roles.
   farm-api:
     build:
       context: ../..
       dockerfile: apps/farm-api/Dockerfile
     image: platform/farm-api
     restart: unless-stopped
-    environment: &farm-db
-      DB_HOST: db
-      DB_PORT: "5432"
-      DB_NAME: farm
-      DB_USER: farm_app
-      DB_PASSWORD: ${FARM_APP_PASSWORD:?set in the platform env file}
-      DB_SSLMODE: disable
-      PORT: "3002"
+    environment:
+      <<: *farm-db
+      # Customer ordering stays off (the order page says "opens soon") until this is true. Orders
+      # also need Square, for the live sold-out check.
+      ONLINE_ORDERING_ENABLED: ${ONLINE_ORDERING_ENABLED:-false}
+      SQUARE_ACCESS_TOKEN: ${SQUARE_ACCESS_TOKEN:-}
+      SQUARE_ENV: ${SQUARE_ENV:-production}
+      SQUARE_ONLINE_LOCATION_ID: ${SQUARE_ONLINE_LOCATION_ID:-}
     depends_on:
       db: { condition: service_healthy }
     mem_limit: 256m

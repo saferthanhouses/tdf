@@ -1,0 +1,436 @@
+---
+// Online pre-orders for the current delivery run (online-ordering-menu-spec.md). Rendered per
+// request from farm-api, so the deadline, menu and sold-out status are current. The browser does the
+// steps (pickup and items, details, review) and posts the order to /api/orders, which checks
+// everything again: this page's data may be minutes old by the time someone submits.
+import PageLayout from "@/layouts/PageLayout.astro";
+import EmailSignup from "@/components/EmailSignup.astro";
+import { dollars, fetchOrderMenu } from "@/lib/order";
+import { site } from "@/site.config";
+
+export const prerender = false;
+
+const menu = await fetchOrderMenu();
+const run = menu.ok && menu.enabled ? menu.run : null;
+Astro.response.headers.set("Cache-Control", "no-store");
+---
+
+<PageLayout
+  title="Order online"
+  eyebrow="Pre-order for delivery"
+  lede={run
+    ? `Order by ${run.deadlineText}. Pick up at one of our stops; pay a ${dollars(run.depositCents)} deposit now and the rest at pickup.`
+    : undefined}
+>
+  {
+    !menu.ok ? (
+      <p class="notice">
+        Online ordering is unavailable right now. Please try again in a few minutes, or{" "}
+        <a href={`mailto:${site.email}`}>email us</a>.
+      </p>
+    ) : !run ? (
+      <>
+        <p class="notice">The next ordering window opens soon. Sign up and we'll let you know when it does.</p>
+        <EmailSignup title="Get farm updates" />
+      </>
+    ) : (
+      <div class="order" data-order data-run={JSON.stringify(run)}>
+        <noscript>
+          <p class="notice">
+            Ordering online needs JavaScript. You can also <a href={`mailto:${site.email}`}>email us your order</a>.
+          </p>
+        </noscript>
+        <p class="alert" role="alert" hidden />
+
+        {/* 1. Pickup and items */}
+        <section class="panel" data-panel="choose">
+          <h2>1. Where will you pick up?</h2>
+          <div class="stops">
+            {run.stops.map(stop => (
+              <label class="stop">
+                <input type="radio" name="stop" value={stop.id} />
+                <span>
+                  <strong>{stop.name}</strong>
+                  <span class="muted">{stop.windowText}</span>
+                  <span class="muted">{stop.address}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+
+          <h2>2. What would you like?</h2>
+          <div class="items">
+            {run.items.map(item => (
+              <article class="item">
+                {item.imageUrls[0] && <img class="photo" src={item.imageUrls[0]} alt="" loading="lazy" />}
+                <div>
+                  <h3>{item.name}</h3>
+                  {item.description && <p class="muted">{item.description}</p>}
+                  <ul class="variations">
+                    {item.variations.map(v => (
+                      <li class="variation" data-variation={v.id} data-sold-out={v.soldOut ? "" : undefined}>
+                        <label for={`qty-${v.id}`}>
+                          <span class="name">{v.name || item.name}</span>
+                          <span class="price">{v.priceText}</span>
+                          {v.soldOut ? (
+                            <span class="sold-out">Sold out</span>
+                          ) : (
+                            v.maxQty !== null && <span class="muted small">Up to {v.maxQty} per order</span>
+                          )}
+                        </label>
+                        <input
+                          id={`qty-${v.id}`}
+                          type="number"
+                          inputmode="numeric"
+                          min="0"
+                          max={v.maxQty ?? 99}
+                          step="1"
+                          value="0"
+                          disabled={v.soldOut}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </article>
+            ))}
+          </div>
+
+          <div class="bar">
+            <p>
+              Estimated total <strong data-total>{dollars(0)}</strong> / {dollars(run.depositCents)} minimum
+            </p>
+            <button class="btn" type="button" data-next="details" disabled>
+              Continue
+            </button>
+          </div>
+        </section>
+
+        {/* 2. Details */}
+        <section class="panel" data-panel="details" hidden>
+          <h2>3. Your details</h2>
+          <form data-details novalidate>
+            <label>
+              Name <input name="name" autocomplete="name" required maxlength="255" />
+            </label>
+            <label>
+              Email <input name="email" type="email" autocomplete="email" required maxlength="254" />
+            </label>
+            <label>
+              Phone <input name="phone" type="tel" autocomplete="tel" required placeholder="(917) 555-0123" />
+            </label>
+            <p class="field-error" role="alert" hidden />
+            <div class="actions">
+              <button class="btn btn--ghost" type="button" data-next="choose">Back</button>
+              <button class="btn" type="submit">Review order</button>
+            </div>
+          </form>
+        </section>
+
+        {/* 3. Review */}
+        <section class="panel" data-panel="review" hidden>
+          <h2>4. Review and place your order</h2>
+          <div data-review />
+          <label class="agree">
+            <input type="checkbox" data-agree />
+            I understand the {dollars(run.depositCents)} deposit is non-refundable. It's applied toward my total at pickup.
+          </label>
+          <div class="actions">
+            <button class="btn btn--ghost" type="button" data-next="details">Back</button>
+            <button class="btn" type="button" data-place disabled>Place order</button>
+          </div>
+        </section>
+
+        {/* Confirmation */}
+        <section class="panel" data-panel="done" hidden>
+          <div data-confirmation />
+        </section>
+      </div>
+    )
+  }
+</PageLayout>
+
+<script>
+  import type { OrderRun } from "@/lib/order";
+
+  const usd = (cents: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
+  const escape = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
+  const root = document.querySelector<HTMLElement>("[data-order]");
+  if (root) {
+    const run: OrderRun = JSON.parse(root.dataset.run!);
+    const variations = new Map(run.items.flatMap(item => item.variations.map(v => [v.id, { ...v, itemName: item.name }] as const)));
+    const alert = root.querySelector<HTMLElement>(".alert")!;
+    const details = root.querySelector<HTMLFormElement>("[data-details]")!;
+    const fieldError = root.querySelector<HTMLElement>(".field-error")!;
+    const agree = root.querySelector<HTMLInputElement>("[data-agree]")!;
+    const place = root.querySelector<HTMLButtonElement>("[data-place]")!;
+    const qtyInputs = [...root.querySelectorAll<HTMLInputElement>(".variation input")];
+    let idempotencyKey = "";
+
+    const show = (panel: string) => {
+      for (const p of root.querySelectorAll<HTMLElement>("[data-panel]")) p.hidden = p.dataset.panel !== panel;
+      root.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
+    const say = (message: string) => {
+      alert.textContent = message;
+      alert.hidden = !message;
+    };
+
+    const stopId = () => Number(root.querySelector<HTMLInputElement>('input[name="stop"]:checked')?.value ?? 0);
+    const lines = () =>
+      qtyInputs
+        .map(input => ({ variationId: input.id.slice("qty-".length), qty: Number(input.value) }))
+        .filter(l => l.qty > 0 && !variations.get(l.variationId)?.soldOut);
+    const total = () => lines().reduce((sum, l) => sum + variations.get(l.variationId)!.estPriceCents * l.qty, 0);
+
+    // Continue needs a stop and at least the minimum (the deposit).
+    const update = () => {
+      root.querySelector("[data-total]")!.textContent = usd(total());
+      root.querySelector<HTMLButtonElement>('[data-next="details"]')!.disabled = !stopId() || total() < run.depositCents;
+    };
+    root.addEventListener("change", event => {
+      const input = event.target;
+      if (input instanceof HTMLInputElement && input.type === "number") {
+        // Whole numbers between 0 and the limit, whatever was typed
+        const n = Math.floor(Number(input.value));
+        input.value = String(Number.isFinite(n) ? Math.min(Math.max(n, 0), Number(input.max)) : 0);
+      }
+      update();
+    });
+    root.addEventListener("input", update);
+
+    const markSoldOut = (ids: string[]) => {
+      for (const id of ids) {
+        const v = variations.get(id);
+        if (v) v.soldOut = true;
+        const row = root.querySelector<HTMLElement>(`[data-variation="${CSS.escape(id)}"]`);
+        const input = row?.querySelector<HTMLInputElement>("input");
+        if (input) {
+          input.value = "0";
+          input.disabled = true;
+        }
+        // Same label as items that were sold out when the page loaded, in place of "Up to N per order"
+        if (row && !row.querySelector(".sold-out")) {
+          row.querySelector("label .muted.small")?.remove();
+          const label = document.createElement("span");
+          label.className = "sold-out";
+          label.textContent = "Sold out";
+          row.querySelector("label")?.append(label);
+        }
+        row?.setAttribute("data-sold-out", "");
+      }
+      update();
+    };
+
+    for (const button of root.querySelectorAll<HTMLButtonElement>("[data-next]")) {
+      button.addEventListener("click", () => {
+        say("");
+        show(button.dataset.next!);
+      });
+    }
+
+    details.addEventListener("submit", event => {
+      event.preventDefault();
+      if (!details.reportValidity()) return;
+      fieldError.hidden = true;
+      const stop = run.stops.find(s => s.id === stopId())!;
+      const rows = lines()
+        .map(l => {
+          const v = variations.get(l.variationId)!;
+          const label = v.name ? `${v.itemName} (${v.name})` : v.itemName;
+          const estimate = v.pricing === "per_lb" ? " (estimate)" : "";
+          return `<tr><td>${l.qty} × ${escape(label)}</td><td>${usd(v.estPriceCents * l.qty)}${estimate}</td></tr>`;
+        })
+        .join("");
+      root.querySelector("[data-review]")!.innerHTML = `
+        <p><strong>Pickup:</strong> ${escape(stop.name)}, ${escape(stop.windowText)}<br><span class="muted">${escape(stop.address)}</span></p>
+        <table class="summary">${rows}
+          <tr class="total"><td>Estimated total</td><td>${usd(total())}</td></tr>
+          <tr><td>Deposit due now</td><td>${usd(run.depositCents)}</td></tr>
+          <tr><td>Balance paid at pickup (estimated)</td><td>${usd(Math.max(total() - run.depositCents, 0))}</td></tr>
+        </table>
+        <p class="muted small">Items sold by weight are estimates; the final price is by weight at pickup.</p>`;
+      agree.checked = false;
+      place.disabled = true;
+      // One key per review: a double click or retry can't make a second order.
+      idempotencyKey = crypto.randomUUID();
+      show("review");
+    });
+    agree.addEventListener("change", () => (place.disabled = !agree.checked));
+
+    place.addEventListener("click", async () => {
+      place.disabled = true;
+      place.textContent = "Placing order…";
+      say("");
+      const form = new FormData(details);
+      try {
+        const res = await fetch("/api/orders", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({
+            runId: run.id,
+            stopId: stopId(),
+            lines: lines(),
+            name: form.get("name"),
+            email: form.get("email"),
+            phone: form.get("phone"),
+            idempotencyKey,
+          }),
+        });
+        const body = await res.json().catch(() => ({ error: "Something went wrong. Please try again." }));
+        if (res.ok) return confirm(body);
+
+        // Put the page right, then say what happened.
+        if (body.code === "sold_out" || body.code === "not_on_menu") {
+          markSoldOut(body.variationIds ?? []);
+          show("choose");
+        } else if (body.code === "over_max" || body.code === "under_minimum" || body.code === "unknown_stop") {
+          show("choose");
+        } else if (body.code === "invalid" && ["name", "email", "phone"].includes(body.field)) {
+          fieldError.textContent = body.error;
+          fieldError.hidden = false;
+          show("details");
+        } else if (body.code === "run_closed" || body.code === "ordering_disabled") {
+          for (const p of root.querySelectorAll<HTMLElement>("[data-panel]")) p.hidden = true;
+        }
+        say(body.error ?? "Something went wrong. Please try again.");
+      } catch {
+        say("We couldn't reach the farm just now. Check your connection and try again.");
+      } finally {
+        place.textContent = "Place order";
+        place.disabled = !agree.checked;
+      }
+    });
+
+    function confirm(order: {
+      orderNumber: string;
+      stop: { name: string; address: string; windowText: string };
+      run: { deadlineText: string };
+      lines: { itemName: string; variationName: string; qty: number; pricing: string; lineTotalCents: number }[];
+      estTotalCents: number;
+      depositCents: number;
+      balanceCents: number;
+    }) {
+      const rows = order.lines
+        .map(l => {
+          const label = l.variationName ? `${l.itemName} (${l.variationName})` : l.itemName;
+          return `<tr><td>${l.qty} × ${escape(label)}</td><td>${usd(l.lineTotalCents)}${l.pricing === "per_lb" ? " (estimate)" : ""}</td></tr>`;
+        })
+        .join("");
+      root!.querySelector("[data-confirmation]")!.innerHTML = `
+        <h2>Thank you! Your order number is <span class="order-number">${escape(order.orderNumber)}</span></h2>
+        <p><strong>Pickup:</strong> ${escape(order.stop.name)}, ${escape(order.stop.windowText)}<br><span class="muted">${escape(order.stop.address)}</span></p>
+        <table class="summary">${rows}
+          <tr class="total"><td>Estimated total</td><td>${usd(order.estTotalCents)}</td></tr>
+          <tr><td>Deposit</td><td>${usd(order.depositCents)}</td></tr>
+          <tr><td>Balance at pickup (estimated)</td><td>${usd(order.balanceCents)}</td></tr>
+        </table>
+        <p>Your deposit is applied toward your total at pickup. The balance is paid by card or cash when you collect your order.</p>
+        <p>Deposits are non-refundable. To change or cancel your order, reply to your confirmation email before ${escape(order.run.deadlineText)}.</p>`;
+      show("done");
+    }
+
+    update();
+  }
+</script>
+
+<style>
+  .notice, .alert {
+    max-width: var(--prose-width);
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    background: var(--color-surface);
+  }
+  .alert { border-color: var(--color-accent); color: var(--color-accent); font-weight: 600; }
+  .order { max-width: 860px; }
+  .panel h2 { margin-top: var(--space-5); }
+  .muted { color: var(--color-text-muted); }
+  .small { font-size: var(--text-sm); }
+
+  .stops { display: grid; gap: var(--space-2); }
+  .stop {
+    display: flex;
+    gap: var(--space-3);
+    align-items: flex-start;
+    padding: var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    background: var(--color-surface);
+    cursor: pointer;
+  }
+  .stop:has(input:checked) { border-color: var(--color-primary); outline: 1px solid var(--color-primary); }
+  .stop > span { display: grid; }
+  .stop input { margin-top: 0.35em; }
+
+  .items { display: grid; gap: var(--space-3); }
+  .item {
+    display: grid;
+    grid-template-columns: 140px minmax(0, 1fr);
+    gap: var(--space-4);
+    padding: var(--space-4);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    background: var(--color-surface);
+  }
+  .item:not(:has(.photo)) { grid-template-columns: minmax(0, 1fr); }
+  .photo { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius); }
+  .item h3 { margin-bottom: var(--space-1); }
+  .variations { list-style: none; margin: 0; padding: 0; }
+  .variation {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-3);
+    padding-block: var(--space-2);
+    border-top: 1px solid var(--color-border);
+  }
+  .variation label { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); align-items: baseline; }
+  .variation .name { font-weight: 600; }
+  .variation[data-sold-out] { opacity: 0.6; }
+  /* :global so the label the script adds when the server says "sold out" is styled too */
+  .variation :global(.sold-out) { color: var(--color-accent); font-weight: 600; font-size: var(--text-sm); text-transform: uppercase; }
+  .variation input, .panel form input:not([type="checkbox"]) {
+    padding: 0.45em 0.6em;
+    font: inherit;
+    color: var(--color-text);
+    background: var(--color-bg);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+  }
+  .variation input { width: 5em; }
+
+  .bar {
+    position: sticky;
+    bottom: 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-3);
+    margin-top: var(--space-4);
+    padding: var(--space-3) var(--space-4);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+  }
+  .bar p { margin: 0; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .panel form { display: grid; gap: var(--space-3); max-width: 28rem; }
+  .panel form label { display: grid; gap: var(--space-1); font-weight: 600; }
+  .field-error { color: var(--color-accent); font-weight: 600; margin: 0; }
+  .actions { display: flex; gap: var(--space-2); margin-top: var(--space-3); }
+  .agree { display: flex; gap: var(--space-2); align-items: flex-start; max-width: var(--prose-width); margin-top: var(--space-3); }
+
+  :global(.summary) { border-collapse: collapse; width: 100%; max-width: 34rem; margin-block: var(--space-3); }
+  :global(.summary td) { padding: var(--space-1) 0; border-bottom: 1px solid var(--color-border); }
+  :global(.summary td:last-child) { text-align: right; white-space: nowrap; padding-left: var(--space-3); }
+  :global(.summary .total td) { font-weight: 700; }
+  :global(.order-number) { font-family: var(--font-display); letter-spacing: 0.08em; }
+
+  @media (max-width: 600px) {
+    .item { grid-template-columns: minmax(0, 1fr); }
+    .photo { aspect-ratio: 16 / 9; }
+  }
+</style>

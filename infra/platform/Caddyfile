@@ -5,12 +5,12 @@
 
 {$FARM_SITE_DOMAIN} {
 	encode zstd gzip
-	# The site's forms (email signup) post here, on the same domain, so no CORS.
+	# The site's forms (email signup, orders) post here, on the same domain, so no CORS.
 	handle /api/* {
 		reverse_proxy farm-api:3002
 	}
 	handle {
-		reverse_proxy farm-site:80 {
+		reverse_proxy farm-site:4321 {
 			# farm-site is recreated by every deploy: keep retrying through the second or two it's
 			# down instead of returning 502s.
 			lb_try_duration 10s
