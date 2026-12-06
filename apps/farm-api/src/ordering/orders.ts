@@ -1,18 +1,21 @@
-// Placing an order (POST /api/orders). Everything is checked against server-side data: what the page
-// showed may be stale. Payment comes later (step 3): for now an order is saved as pending.
+// Placing an order (POST /api/orders), in one request: check everything against server-side data
+// (what the page showed may be stale), save the order as pending, charge the deposit, then mark it
+// confirmed, or failed if the card was declined.
 import { randomInt } from 'node:crypto'
 import type { Kysely } from 'kysely'
 import { z } from 'zod'
 import type { Database, MenuPricing } from '../database.js'
 import { formatNy, formatWindow } from '../time.js'
+import type { Charge } from './payments.js'
 import type { SoldOutCheck } from './soldOut.js'
 
 type Db = Kysely<Database>
 
-// A rule the order broke. 409: the run or menu changed (refresh and look again); 422: fix the input.
+// A rule the order broke. 402: the card was declined (fix it and try again); 409: the run or menu
+// changed (refresh and look again); 422: fix the input; 503: try again.
 export class OrderError extends Error {
 	constructor(
-		readonly status: 409 | 422 | 503,
+		readonly status: 402 | 409 | 422 | 503,
 		readonly code: string,
 		message: string,
 		readonly details?: Record<string, unknown>,
@@ -40,13 +43,16 @@ export const orderInput = z.object({
 	name: z.string().trim().min(1, 'Enter your name').max(255),
 	email: z.string().trim().toLowerCase().max(254).pipe(z.email('Enter a valid email address')),
 	phone,
+	// One per attempt: a repeat of the same attempt (double click, network retry) can't order twice
 	idempotencyKey: z.string().min(8).max(64),
+	// From the Web Payments SDK's card form; the card itself never reaches us
+	cardToken: z.string().min(1, 'Enter your card details').max(500),
 })
 export type OrderInput = z.infer<typeof orderInput>
 
 export interface PlacedOrder {
 	orderNumber: string
-	status: 'pending'
+	status: 'confirmed'
 	run: { name: string; deadlineText: string }
 	stop: { name: string; address: string; windowText: string }
 	lines: {
@@ -100,7 +106,7 @@ async function summary(db: Db, orderId: string): Promise<PlacedOrder> {
 		.execute()
 	return {
 		orderNumber: order.short_code,
-		status: 'pending',
+		status: 'confirmed',
 		run: { name: order.run_name, deadlineText: formatNy(order.order_deadline) },
 		stop: { name: order.stop_name, address: order.address, windowText: formatWindow(order.pickup_start, order.pickup_end) },
 		lines: lines.map(l => ({
@@ -121,15 +127,72 @@ async function summary(db: Db, orderId: string): Promise<PlacedOrder> {
 const isUniqueViolation = (err: unknown, constraint: string) =>
 	(err as { code?: string; constraint?: string }).code === '23505' && (err as { constraint?: string }).constraint === constraint
 
-export async function placeOrder(
+export interface PlaceDeps {
+	checkSoldOut: SoldOutCheck
+	charge: Charge
+	now?: Date
+	orderNumber?: () => string
+}
+
+export async function placeOrder(db: Db, input: OrderInput, deps: PlaceDeps): Promise<PlacedOrder> {
+	// A repeat of this attempt (double click, retried request) gets what the first one did.
+	const existing = await db
+		.selectFrom('orders')
+		.select(['id', 'status'])
+		.where('idempotency_key', '=', input.idempotencyKey)
+		.executeTakeFirst()
+	if (existing?.status === 'confirmed') return summary(db, existing.id)
+	if (existing && existing.status !== 'pending') {
+		throw new OrderError(402, 'payment_failed', "That payment didn't go through. Please check your card details and try again.")
+	}
+	// Pending: the first attempt got no answer from Square. Charging again with the same order is
+	// safe: the order ID is the payment's idempotency key.
+	const orderId = existing?.id ?? (await createPendingOrder(db, input, deps))
+	return settle(db, orderId, input.cardToken, deps.charge)
+}
+
+// Charges the deposit for a pending order, then marks it confirmed, or failed if the card was
+// declined. With no answer from Square it stays pending, for the customer to retry.
+async function settle(db: Db, orderId: string, cardToken: string, charge: Charge): Promise<PlacedOrder> {
+	const order = await db
+		.selectFrom('orders as o')
+		.innerJoin('delivery_runs as r', 'r.id', 'o.run_id')
+		.innerJoin('stops as s', 's.id', 'o.stop_id')
+		.select(['o.status', 'o.short_code', 'o.deposit_cents', 'o.email', 'r.name as run_name', 's.name as stop_name'])
+		.where('o.id', '=', orderId)
+		.executeTakeFirstOrThrow()
+	if (order.status === 'confirmed') return summary(db, orderId)
+
+	const result = await charge({
+		orderId,
+		amountCents: order.deposit_cents,
+		sourceId: cardToken,
+		note: `Deposit – order #${order.short_code} – ${order.run_name}/${order.stop_name}`,
+		email: order.email,
+	})
+	if (result.outcome === 'paid') {
+		await db
+			.updateTable('orders')
+			.set({ status: 'confirmed', square_payment_id: result.paymentId })
+			.where('id', '=', orderId)
+			.where('status', '=', 'pending')
+			.execute()
+		return summary(db, orderId)
+	}
+	if (result.outcome === 'declined') {
+		await db.updateTable('orders').set({ status: 'failed' }).where('id', '=', orderId).where('status', '=', 'pending').execute()
+		throw new OrderError(402, 'payment_failed', result.message, { cardCode: result.code })
+	}
+	console.error(`deposit for order ${order.short_code} has no answer from Square (${result.detail}); left pending`)
+	throw new OrderError(503, 'payment_unknown', "We couldn't confirm your payment. Please try again: you won't be charged twice.")
+}
+
+// Checks the order and saves it as pending. Returns its ID.
+async function createPendingOrder(
 	db: Db,
 	input: OrderInput,
-	{ checkSoldOut, now = new Date(), orderNumber = newOrderNumber }: { checkSoldOut: SoldOutCheck; now?: Date; orderNumber?: () => string },
-): Promise<PlacedOrder> {
-	// A repeated submit (double click, retried request) gets the order it already placed.
-	const existing = await db.selectFrom('orders').select('id').where('idempotency_key', '=', input.idempotencyKey).executeTakeFirst()
-	if (existing) return summary(db, existing.id)
-
+	{ checkSoldOut, now = new Date(), orderNumber = newOrderNumber }: PlaceDeps,
+): Promise<string> {
 	// Live check before the transaction: a network call shouldn't hold the run's lock.
 	const variationIds = input.lines.map(l => l.variationId)
 	let liveSoldOut: Set<string>
@@ -232,12 +295,13 @@ export async function placeOrder(
 					.execute()
 				return id
 			})
-			return summary(db, orderId)
+			return orderId
 		} catch (err) {
-			// Two submits with the same key at once: the second finds the first's order.
+			// Two submits with the same key at once: the second uses the first's order (and, charging it
+			// with the same order ID, gets the same payment).
 			if (isUniqueViolation(err, 'orders_idempotency_key_key')) {
 				const order = await db.selectFrom('orders').select('id').where('idempotency_key', '=', input.idempotencyKey).executeTakeFirstOrThrow()
-				return summary(db, order.id)
+				return order.id
 			}
 			// An order number already in use (1 in ~900 million per order): pick another.
 			if (isUniqueViolation(err, 'orders_short_code_key') && attempt < 5) continue

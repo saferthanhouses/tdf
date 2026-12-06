@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
+import type { BrowserPayments } from './ordering/config.js'
 import type { OrderMenu } from './ordering/menu.js'
 import { OrderError, orderInput, type OrderInput, type PlacedOrder } from './ordering/orders.js'
 import { RateLimiter } from './rateLimit.js'
@@ -31,9 +32,11 @@ export type Signup = Pick<z.infer<typeof signup>, 'email' | 'source'>
 // The subscriber's unsubscribe_token, from the link in our emails.
 const token = z.uuid()
 
-// Customer ordering (src/ordering). Off unless enabled, so it can ship before payments do.
+// Customer ordering (src/ordering). Off unless enabled.
 export interface OrderingDeps {
 	enabled: boolean
+	// For Square's card form on the page; null when Square isn't set up (orders are refused then)
+	payments: BrowserPayments | null
 	menu: () => Promise<OrderMenu>
 	// Throws OrderError when a rule is broken
 	place: (input: OrderInput) => Promise<PlacedOrder>
@@ -83,7 +86,7 @@ export function createApp({ subscribe, unsubscribe, limiter = new RateLimiter(10
 	app.get('/order-menu', async c => {
 		c.header('Cache-Control', 'no-store')
 		if (!ordering?.enabled) return c.json({ enabled: false, run: null })
-		return c.json({ enabled: true, ...(await ordering.menu()) })
+		return c.json({ enabled: true, payments: ordering.payments, ...(await ordering.menu()) })
 	})
 
 	app.post('/orders', bodyLimit({ maxSize: 32 * 1024 }), async c => {
