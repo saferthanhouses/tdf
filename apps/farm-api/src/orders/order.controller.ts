@@ -4,16 +4,24 @@ import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { clientIp } from '../client-ip.js'
 import { RateLimiter } from '../rateLimit.js'
-import { orderInput, type OrderInput, type OrderMenu, type PlacedOrder } from './order.dto.js'
+import {
+	orderInput,
+	type BrowserPayments,
+	type OrderInput,
+	type OrderMenu,
+	type PlacedOrder,
+} from './order.dto.js'
 import { OrderError } from './order.service.js'
 
 const MAX_BODY_BYTES = 32 * 1024
 const ORDERS_PER_WINDOW = 20
 const RATE_WINDOW_MS = 10 * 60_000
 
-// Off unless enabled, so it can ship before payments do.
+// Off unless enabled.
 export interface OrderingDeps {
 	enabled: boolean
+	// For Square's card form on the page; null when Square isn't set up (orders are refused then)
+	payments: BrowserPayments | null
 	menu: () => Promise<OrderMenu>
 	// Throws OrderError when a rule is broken
 	place: (input: OrderInput) => Promise<PlacedOrder>
@@ -29,7 +37,7 @@ export function orderRoutes(ordering: OrderingDeps | undefined) {
 	routes.get('/order-menu', async c => {
 		c.header('Cache-Control', 'no-store')
 		if (!ordering?.enabled) return c.json({ enabled: false, run: null })
-		return c.json({ enabled: true, ...(await ordering.menu()) })
+		return c.json({ enabled: true, payments: ordering.payments, ...(await ordering.menu()) })
 	})
 
 	routes.post('/orders', bodyLimit({ maxSize: MAX_BODY_BYTES }), async c => {

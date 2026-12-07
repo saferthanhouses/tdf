@@ -76,6 +76,33 @@ export function squareClient({
 			return (res.objects as unknown[] | undefined) ?? []
 		},
 
+		// CreatePayment, returning Square's answer as is: a declined card is an answer, not an error.
+		// Throws SquareError only when there's no answer (network failure, or a response that isn't
+		// JSON), when nobody knows whether the card was charged.
+		async createPayment(body: Json): Promise<{ status: number; body: Json }> {
+			let res: Response
+			try {
+				res = await fetch(`${base}/v2/payments`, {
+					method: 'POST',
+					headers: {
+						Authorization: `Bearer ${token}`,
+						'Square-Version': SQUARE_VERSION,
+						'Content-Type': 'application/json',
+						Accept: 'application/json',
+					},
+					body: JSON.stringify(body),
+					signal: AbortSignal.timeout(30_000),
+				})
+			} catch (err) {
+				throw new SquareError(`POST /v2/payments: request failed (${(err as Error).message})`)
+			}
+			try {
+				return { status: res.status, body: JSON.parse(await res.text()) as Json }
+			} catch {
+				throw new SquareError(`POST /v2/payments: HTTP ${res.status}, response isn't JSON`)
+			}
+		},
+
 		async upsertCatalogObject(object: Json): Promise<Json> {
 			return request('POST', '/v2/catalog/object', { idempotency_key: randomUUID(), object })
 		},

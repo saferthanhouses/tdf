@@ -1,22 +1,28 @@
-// Customer ordering's rules: which run /order shows, and placing an order (POST /api/orders).
-// Everything is checked against server-side data: what the page showed may be stale. Payment comes
-// later (step 3): for now an order is saved as pending. Queries live in order.repository.ts, response
-// shapes in order.mapper.ts.
+// Customer ordering's rules: which run /order shows, and placing an order (POST /api/orders) in one
+// request: check everything against server-side data (what the page showed may be stale), save the
+// order as pending, charge the deposit, then mark it confirmed, or failed if the card was declined.
+// Queries live in order.repository.ts, response shapes in order.mapper.ts.
 import { randomInt } from 'node:crypto'
 import type { Kysely } from 'kysely'
 import type { Database } from '../database.js'
 import type { OrderInput, OrderMenu, PlacedOrder } from './order.dto.js'
 import { dollars, toOrderLineRows, toOrderMenu, toPlacedOrder } from './order.mapper.js'
 import * as repo from './order.repository.js'
+import type { Charge } from './payments.js'
 import type { SoldOutCheck } from './sold-out.js'
 
 type Db = Kysely<Database>
 
-// A rule the order broke. 409: the run or menu changed (refresh and look again); 422: fix the input;
-// 503: try again later.
+const PAYMENT_FAILED_MESSAGE =
+	"That payment didn't go through. Please check your card details and try again."
+const PAYMENT_UNKNOWN_MESSAGE =
+	"We couldn't confirm your payment. Please try again: you won't be charged twice."
+
+// A rule the order broke. 402: the card was declined (fix it and try again); 409: the run or menu
+// changed (refresh and look again); 422: fix the input; 503: try again later.
 export class OrderError extends Error {
 	constructor(
-		readonly status: 409 | 422 | 503,
+		readonly status: 402 | 409 | 422 | 503,
 		readonly code: string,
 		message: string,
 		readonly details?: Record<string, unknown>,
@@ -46,32 +52,70 @@ export async function currentMenu(db: Db, now: Date): Promise<OrderMenu> {
 
 export interface PlaceDeps {
 	checkSoldOut: SoldOutCheck
+	charge: Charge
 	now?: Date
 	orderNumber?: () => string
 }
 
-export async function placeOrder(
+export async function placeOrder(db: Db, input: OrderInput, deps: PlaceDeps): Promise<PlacedOrder> {
+	// A repeat of this attempt (double click, retried request) gets what the first one did.
+	const existing = await repo.findOrderByIdempotencyKey(db, input.idempotencyKey)
+	if (existing?.status === 'confirmed') return summary(db, existing.id)
+	if (existing && existing.status !== 'pending') {
+		throw new OrderError(402, 'payment_failed', PAYMENT_FAILED_MESSAGE)
+	}
+	// Pending: the first attempt got no answer from Square. Charging again with the same order is
+	// safe: the order ID is the payment's idempotency key.
+	const orderId = existing?.id ?? (await createPendingOrder(db, input, deps))
+	return settle(db, orderId, input.cardToken, deps.charge)
+}
+
+// Charges the deposit for a pending order, then marks it confirmed, or failed if the card was
+// declined. With no answer from Square it stays pending, for the customer to retry.
+async function settle(db: Db, orderId: string, cardToken: string, charge: Charge) {
+	const order = await repo.findOrderForCharge(db, orderId)
+	if (order.status === 'confirmed') return summary(db, orderId)
+
+	const result = await charge({
+		orderId,
+		amountCents: order.deposit_cents,
+		sourceId: cardToken,
+		note: `Deposit – order #${order.short_code} – ${order.run_name}/${order.stop_name}`,
+		email: order.email,
+	})
+	if (result.outcome === 'paid') {
+		await repo.markConfirmed(db, orderId, result.paymentId)
+		return summary(db, orderId)
+	}
+	if (result.outcome === 'declined') {
+		await repo.markFailed(db, orderId)
+		throw new OrderError(402, 'payment_failed', result.message, { cardCode: result.code })
+	}
+	console.error(
+		`deposit for order ${order.short_code} has no answer from Square (${result.detail}); left pending`,
+	)
+	throw new OrderError(503, 'payment_unknown', PAYMENT_UNKNOWN_MESSAGE)
+}
+
+// Checks the order and saves it as pending. Returns its ID.
+async function createPendingOrder(
 	db: Db,
 	input: OrderInput,
 	{ checkSoldOut, now = new Date(), orderNumber = newOrderNumber }: PlaceDeps,
-): Promise<PlacedOrder> {
-	// A repeated submit (double click, retried request) gets the order it already placed.
-	const existingId = await repo.findOrderIdByIdempotencyKey(db, input.idempotencyKey)
-	if (existingId) return summary(db, existingId)
-
+): Promise<string> {
 	// Live check before the transaction: a network call shouldn't hold the run's lock.
 	const liveSoldOut = await liveSoldOutCheck(db, input, checkSoldOut)
 
 	for (let attempt = 1; ; attempt++) {
 		try {
-			const orderId = await db
+			return await db
 				.transaction()
 				.execute(trx => saveOrder(trx, input, liveSoldOut, now, orderNumber()))
-			return summary(db, orderId)
 		} catch (err) {
-			// Two submits with the same key at once: the second finds the first's order.
+			// Two submits with the same key at once: the second uses the first's order (and, charging
+			// it with the same order ID, gets the same payment).
 			if (isUniqueViolation(err, 'orders_idempotency_key_key')) {
-				return summary(db, (await repo.findOrderIdByIdempotencyKey(db, input.idempotencyKey))!)
+				return (await repo.findOrderByIdempotencyKey(db, input.idempotencyKey))!.id
 			}
 			// An order number already in use (1 in ~900 million per order): pick another.
 			if (isUniqueViolation(err, 'orders_short_code_key') && attempt < SHORT_CODE_ATTEMPTS) continue

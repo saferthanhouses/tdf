@@ -5,6 +5,7 @@ import type { MenuRow } from '../menu/snapshot.js'
 import { useTestDatabase } from '../testing/database.js'
 import type { OrderInput } from './order.dto.js'
 import { currentMenu, OrderError, placeOrder } from './order.service.js'
+import type { Charge, ChargeRequest, ChargeResult } from './payments.js'
 
 const db = useTestDatabase()
 const now = new Date('2026-12-05T12:00:00Z')
@@ -73,9 +74,19 @@ const input = (
 	email: 'pat@example.com',
 	phone: '(917) 555-0123',
 	idempotencyKey: `test-key-${++key}`,
+	cardToken: 'cnon:card-nonce-ok',
 	...extra,
 })
 const noneSoldOut = async () => new Set<string>()
+// Fake Square payments. Records every charge, so tests can see what was sent and how often.
+const charges: ChargeRequest[] = []
+const chargeWith =
+	(...results: ChargeResult[]): Charge =>
+	async request => {
+		charges.push(request)
+		return results.length > 1 ? results.shift()! : results[0]!
+	}
+const paid = chargeWith({ outcome: 'paid', paymentId: 'PAYMENT_1' })
 const orderError = async (promise: Promise<unknown>) => {
 	const err = await promise.then(
 		() => assert.fail('expected the order to be refused'),
@@ -129,7 +140,7 @@ test('an open run whose deadline has passed is not shown', async () => {
 
 // Placing an order
 
-test('a valid order is saved as pending with its lines copied from the menu', async () => {
+test('a valid order is paid, confirmed, and has its lines copied from the menu', async () => {
 	const { runId, stopId } = await openRunWith(day(10))
 	const placed = await placeOrder(
 		db(),
@@ -138,13 +149,14 @@ test('a valid order is saved as pending with its lines copied from the menu', as
 			{ variationId: 'LAMB', qty: 1 },
 		]),
 		{
+			charge: paid,
 			checkSoldOut: noneSoldOut,
 			now,
 			orderNumber: () => 'ABC234',
 		},
 	)
 	assert.equal(placed.orderNumber, 'ABC234')
-	assert.equal(placed.status, 'pending')
+	assert.equal(placed.status, 'confirmed')
 	assert.equal(placed.estTotalCents, 2 * 1500 + 6525)
 	assert.equal(placed.depositCents, 2500)
 	assert.equal(placed.balanceCents, 9525 - 2500)
@@ -159,7 +171,7 @@ test('a valid order is saved as pending with its lines copied from the menu', as
 	const [order] = await ordersFor(runId)
 	assert.deepEqual(
 		[order?.status, order?.name, order?.email, order?.phone],
-		['pending', 'Pat Doe', 'pat@example.com', '(917) 555-0123'],
+		['confirmed', 'Pat Doe', 'pat@example.com', '(917) 555-0123'],
 	)
 })
 
@@ -167,6 +179,7 @@ test('the deadline passing during checkout refuses the order', async () => {
 	const { runId, stopId } = await openRunWith(day(10))
 	const err = await orderError(
 		placeOrder(db(), input(runId, stopId, [{ variationId: 'PIE', qty: 2 }]), {
+			charge: paid,
 			checkSoldOut: noneSoldOut,
 			now: day(10, 23),
 		}),
@@ -181,6 +194,7 @@ test('a stop from another run is refused', async () => {
 	const other = await openRunWith(day(20), MENU, 'Other')
 	const err = await orderError(
 		placeOrder(db(), input(runId, other.stopId, [{ variationId: 'PIE', qty: 2 }]), {
+			charge: paid,
 			checkSoldOut: noneSoldOut,
 			now,
 		}),
@@ -197,7 +211,7 @@ test('a sold-out item (in the menu) is refused, naming it', async () => {
 				{ variationId: 'PIE', qty: 2 },
 				{ variationId: 'EGGS', qty: 1 },
 			]),
-			{ checkSoldOut: noneSoldOut, now },
+			{ charge: paid, checkSoldOut: noneSoldOut, now },
 		),
 	)
 	assert.equal(err.code, 'sold_out')
@@ -209,6 +223,7 @@ test('sold out live in Square is refused, and the menu is updated to match', asy
 	const { runId, stopId } = await openRunWith(day(10))
 	const err = await orderError(
 		placeOrder(db(), input(runId, stopId, [{ variationId: 'PIE', qty: 2 }]), {
+			charge: paid,
 			checkSoldOut: async () => new Set(['PIE']),
 			now,
 		}),
@@ -222,6 +237,7 @@ test('if Square cannot be reached, the order is refused with a retry message', a
 	const { runId, stopId } = await openRunWith(day(10))
 	const err = await orderError(
 		placeOrder(db(), input(runId, stopId, [{ variationId: 'PIE', qty: 2 }]), {
+			charge: paid,
 			checkSoldOut: async () => {
 				throw new Error('HTTP 503')
 			},
@@ -236,6 +252,7 @@ test('over max_qty is refused', async () => {
 	const { runId, stopId } = await openRunWith(day(10))
 	const err = await orderError(
 		placeOrder(db(), input(runId, stopId, [{ variationId: 'PIE', qty: 5 }]), {
+			charge: paid,
 			checkSoldOut: noneSoldOut,
 			now,
 		}),
@@ -248,6 +265,7 @@ test('under the minimum (the deposit) is refused', async () => {
 	const { runId, stopId } = await openRunWith(day(10))
 	const err = await orderError(
 		placeOrder(db(), input(runId, stopId, [{ variationId: 'PIE', qty: 1 }]), {
+			charge: paid,
 			checkSoldOut: noneSoldOut,
 			now,
 		}),
@@ -265,7 +283,7 @@ test('an item not in the run menu is refused', async () => {
 				{ variationId: 'PIE', qty: 2 },
 				{ variationId: 'NOT_ON_MENU', qty: 1 },
 			]),
-			{ checkSoldOut: noneSoldOut, now },
+			{ charge: paid, checkSoldOut: noneSoldOut, now },
 		),
 	)
 	assert.equal(err.code, 'not_on_menu')
@@ -283,6 +301,7 @@ test('a run that is not open (or no such run) is refused', async () => {
 		(
 			await orderError(
 				placeOrder(db(), input(runId, stopId, [{ variationId: 'PIE', qty: 2 }]), {
+					charge: paid,
 					checkSoldOut: noneSoldOut,
 					now,
 				}),
@@ -294,6 +313,7 @@ test('a run that is not open (or no such run) is refused', async () => {
 		(
 			await orderError(
 				placeOrder(db(), input(999999, stopId, [{ variationId: 'PIE', qty: 2 }]), {
+					charge: paid,
 					checkSoldOut: noneSoldOut,
 					now,
 				}),
@@ -306,9 +326,13 @@ test('a run that is not open (or no such run) is refused', async () => {
 test('a repeated submit with the same key returns the same order, once', async () => {
 	const { runId, stopId } = await openRunWith(day(10))
 	const order = input(runId, stopId, [{ variationId: 'PIE', qty: 2 }])
-	const first = await placeOrder(db(), order, { checkSoldOut: noneSoldOut, now })
+	const first = await placeOrder(db(), order, { charge: paid, checkSoldOut: noneSoldOut, now })
 	// Even after the deadline: it was already placed
-	const again = await placeOrder(db(), order, { checkSoldOut: noneSoldOut, now: day(11) })
+	const again = await placeOrder(db(), order, {
+		charge: paid,
+		checkSoldOut: noneSoldOut,
+		now: day(11),
+	})
 	assert.equal(again.orderNumber, first.orderNumber)
 	assert.equal((await ordersFor(runId)).length, 1)
 })
@@ -317,8 +341,8 @@ test('two submits with the same key at the same moment still make one order', as
 	const { runId, stopId } = await openRunWith(day(10))
 	const order = input(runId, stopId, [{ variationId: 'PIE', qty: 2 }])
 	const [a, b] = await Promise.all([
-		placeOrder(db(), order, { checkSoldOut: noneSoldOut, now }),
-		placeOrder(db(), order, { checkSoldOut: noneSoldOut, now }),
+		placeOrder(db(), order, { charge: paid, checkSoldOut: noneSoldOut, now }),
+		placeOrder(db(), order, { charge: paid, checkSoldOut: noneSoldOut, now }),
 	])
 	assert.equal(a.orderNumber, b.orderNumber)
 	assert.equal((await ordersFor(runId)).length, 1)
@@ -328,11 +352,13 @@ test('a clashing order number is replaced with a new one', async () => {
 	const { runId, stopId } = await openRunWith(day(10))
 	const codes = ['SAME22', 'SAME22', 'OTHR33']
 	await placeOrder(db(), input(runId, stopId, [{ variationId: 'PIE', qty: 2 }]), {
+		charge: paid,
 		checkSoldOut: noneSoldOut,
 		now,
 		orderNumber: () => codes.shift()!,
 	})
 	const second = await placeOrder(db(), input(runId, stopId, [{ variationId: 'PIE', qty: 2 }]), {
+		charge: paid,
 		checkSoldOut: noneSoldOut,
 		now,
 		orderNumber: () => codes.shift()!,
@@ -343,8 +369,153 @@ test('a clashing order number is replaced with a new one', async () => {
 test("the first order freezes the run's menu", async () => {
 	const { runId, stopId } = await openRunWith(day(10))
 	await placeOrder(db(), input(runId, stopId, [{ variationId: 'PIE', qty: 2 }]), {
+		charge: paid,
 		checkSoldOut: noneSoldOut,
 		now,
 	})
 	await assert.rejects(openRun(db(), runId, [row('NEW')], now), /already has orders/)
+})
+
+// The deposit
+
+test('the deposit is charged once: the run deposit, keyed and referenced by the order, with the note', async () => {
+	const { runId, stopId } = await openRunWith(day(10))
+	charges.length = 0
+	await placeOrder(
+		db(),
+		input(runId, stopId, [{ variationId: 'PIE', qty: 2 }], {
+			cardToken: 'cnon:token-1',
+			email: 'pat@example.com',
+		}),
+		{
+			charge: paid,
+			checkSoldOut: noneSoldOut,
+			now,
+			orderNumber: () => 'DEP234',
+		},
+	)
+	const [order] = await ordersFor(runId)
+	assert.deepEqual(charges, [
+		{
+			orderId: order!.id,
+			amountCents: 2500,
+			sourceId: 'cnon:token-1',
+			note: 'Deposit – order #DEP234 – Run/Bushwick',
+			email: 'pat@example.com',
+		},
+	])
+	assert.equal(order?.square_payment_id, 'PAYMENT_1')
+})
+
+test('a declined card: the order is failed and the customer sees why', async () => {
+	const { runId, stopId } = await openRunWith(day(10))
+	const declined = chargeWith({
+		outcome: 'declined',
+		code: 'CVV_FAILURE',
+		message: "The security code (CVV) didn't match.",
+	})
+	const err = await orderError(
+		placeOrder(db(), input(runId, stopId, [{ variationId: 'PIE', qty: 2 }]), {
+			charge: declined,
+			checkSoldOut: noneSoldOut,
+			now,
+		}),
+	)
+	assert.equal(err.status, 402)
+	assert.equal(err.code, 'payment_failed')
+	assert.match(err.message, /CVV/)
+	assert.deepEqual(err.details, { cardCode: 'CVV_FAILURE' })
+	const [order] = await ordersFor(runId)
+	assert.deepEqual([order?.status, order?.square_payment_id], ['failed', null])
+})
+
+test('after a decline, the same attempt again is refused; a new attempt can succeed', async () => {
+	const { runId, stopId } = await openRunWith(day(10))
+	const first = input(runId, stopId, [{ variationId: 'PIE', qty: 2 }])
+	const declined = chargeWith({
+		outcome: 'declined',
+		code: 'GENERIC_DECLINE',
+		message: 'Declined.',
+	})
+	await orderError(placeOrder(db(), first, { charge: declined, checkSoldOut: noneSoldOut, now }))
+	charges.length = 0
+	assert.equal(
+		(await orderError(placeOrder(db(), first, { charge: paid, checkSoldOut: noneSoldOut, now })))
+			.code,
+		'payment_failed',
+	)
+	assert.equal(charges.length, 0)
+
+	const retry = await placeOrder(
+		db(),
+		{ ...first, idempotencyKey: 'a-new-attempt-key', cardToken: 'cnon:another-card' },
+		{ charge: paid, checkSoldOut: noneSoldOut, now },
+	)
+	assert.equal(retry.status, 'confirmed')
+	assert.deepEqual((await ordersFor(runId)).map(o => o.status).sort(), ['confirmed', 'failed'])
+})
+
+test('no answer from Square: the order stays pending; retrying the attempt charges the same order and confirms it', async () => {
+	const { runId, stopId } = await openRunWith(day(10))
+	const attempt = input(runId, stopId, [{ variationId: 'PIE', qty: 2 }])
+	charges.length = 0
+	const flaky = chargeWith(
+		{ outcome: 'unknown', detail: 'HTTP 502' },
+		{ outcome: 'paid', paymentId: 'PAYMENT_2' },
+	)
+	const err = await orderError(
+		placeOrder(db(), attempt, { charge: flaky, checkSoldOut: noneSoldOut, now }),
+	)
+	assert.equal(err.status, 503)
+	assert.equal(err.code, 'payment_unknown')
+	assert.equal((await ordersFor(runId))[0]?.status, 'pending')
+
+	// Even after the deadline: the order exists, it only needs paying
+	const placed = await placeOrder(db(), attempt, {
+		charge: flaky,
+		checkSoldOut: noneSoldOut,
+		now: day(11),
+	})
+	assert.equal(placed.status, 'confirmed')
+	const orders = await ordersFor(runId)
+	assert.equal(orders.length, 1)
+	assert.equal(orders[0]?.square_payment_id, 'PAYMENT_2')
+	// Both charges used the order's ID as the idempotency key, so Square can't charge twice
+	assert.deepEqual(
+		charges.map(c => c.orderId),
+		[orders[0]!.id, orders[0]!.id],
+	)
+})
+
+test('a confirmed order resubmitted is returned without charging again', async () => {
+	const { runId, stopId } = await openRunWith(day(10))
+	const attempt = input(runId, stopId, [{ variationId: 'PIE', qty: 2 }])
+	await placeOrder(db(), attempt, { charge: paid, checkSoldOut: noneSoldOut, now })
+	charges.length = 0
+	assert.equal(
+		(await placeOrder(db(), attempt, { charge: paid, checkSoldOut: noneSoldOut, now })).status,
+		'confirmed',
+	)
+	assert.equal(charges.length, 0)
+})
+
+test('an order refused before payment never reaches Square', async () => {
+	const { runId, stopId } = await openRunWith(day(10))
+	charges.length = 0
+	await orderError(
+		placeOrder(db(), input(runId, stopId, [{ variationId: 'PIE', qty: 1 }]), {
+			charge: paid,
+			checkSoldOut: noneSoldOut,
+			now,
+		}),
+	)
+	await orderError(
+		placeOrder(db(), input(runId, stopId, [{ variationId: 'EGGS', qty: 3 }]), {
+			charge: paid,
+			checkSoldOut: noneSoldOut,
+			now,
+		}),
+	)
+	assert.equal(charges.length, 0)
+	assert.equal((await ordersFor(runId)).length, 0)
 })

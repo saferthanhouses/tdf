@@ -59,10 +59,48 @@ export async function markSoldOut(db: Db, runId: number, variationIds: string[])
 		.execute()
 }
 
-export async function findOrderIdByIdempotencyKey(db: Db, key: string) {
-	return (
-		await db.selectFrom('orders').select('id').where('idempotency_key', '=', key).executeTakeFirst()
-	)?.id
+// The order an attempt already made, if any, and where it got to
+export const findOrderByIdempotencyKey = (db: Db, key: string) =>
+	db
+		.selectFrom('orders')
+		.select(['id', 'status'])
+		.where('idempotency_key', '=', key)
+		.executeTakeFirst()
+
+// What charging the deposit needs: the amount, and the run and stop for the payment's note
+export const findOrderForCharge = (db: Db, orderId: string) =>
+	db
+		.selectFrom('orders as o')
+		.innerJoin('delivery_runs as r', 'r.id', 'o.run_id')
+		.innerJoin('stops as s', 's.id', 'o.stop_id')
+		.select([
+			'o.status',
+			'o.short_code',
+			'o.deposit_cents',
+			'o.email',
+			'r.name as run_name',
+			's.name as stop_name',
+		])
+		.where('o.id', '=', orderId)
+		.executeTakeFirstOrThrow()
+
+// Only from pending: an order that's already settled isn't changed by a late or repeated answer.
+export async function markConfirmed(db: Db, orderId: string, squarePaymentId: string) {
+	await db
+		.updateTable('orders')
+		.set({ status: 'confirmed', square_payment_id: squarePaymentId })
+		.where('id', '=', orderId)
+		.where('status', '=', 'pending')
+		.execute()
+}
+
+export async function markFailed(db: Db, orderId: string) {
+	await db
+		.updateTable('orders')
+		.set({ status: 'failed' })
+		.where('id', '=', orderId)
+		.where('status', '=', 'pending')
+		.execute()
 }
 
 export async function insertOrder(

@@ -24,15 +24,24 @@ export interface OrderRun {
   items: { squareItemId: string; name: string; description: string | null; imageUrls: string[]; variations: OrderVariation[] }[];
 }
 
-export type OrderMenuResult = { ok: true; enabled: boolean; run: OrderRun | null } | { ok: false };
+// Square's card form (Web Payments SDK): public values, from farm-api's settings
+export interface OrderPayments {
+  applicationId: string;
+  locationId: string;
+  sdkUrl: string;
+}
+
+export type OrderMenuResult =
+  | { ok: true; enabled: boolean; payments: OrderPayments | null; run: OrderRun | null }
+  | { ok: false };
 
 export async function fetchOrderMenu(): Promise<OrderMenuResult> {
   const base = process.env.FARM_API_URL ?? "http://localhost:3002";
   try {
     const res = await fetch(`${base}/api/order-menu`, { signal: AbortSignal.timeout(5000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const body = (await res.json()) as { enabled: boolean; run: OrderRun | null };
-    return { ok: true, enabled: body.enabled, run: body.run };
+    const body = (await res.json()) as { enabled: boolean; payments?: OrderPayments | null; run: OrderRun | null };
+    return { ok: true, enabled: body.enabled, payments: body.payments ?? null, run: body.run };
   } catch (err) {
     console.error(`order menu unavailable: ${err instanceof Error ? err.message : err}`);
     return { ok: false };

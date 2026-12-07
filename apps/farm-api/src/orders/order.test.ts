@@ -14,7 +14,9 @@ test('ordering is off unless ONLINE_ORDERING_ENABLED=true; on without Square lis
 		loadOrderingConfig({ ONLINE_ORDERING_ENABLED: 'true', SQUARE_ACCESS_TOKEN: '' }),
 		{
 			enabled: true,
-			square: { missing: ['SQUARE_ACCESS_TOKEN', 'SQUARE_ONLINE_LOCATION_ID'] },
+			square: {
+				missing: ['SQUARE_ACCESS_TOKEN', 'SQUARE_ONLINE_LOCATION_ID', 'SQUARE_APPLICATION_ID'],
+			},
 		},
 	)
 	assert.deepEqual(
@@ -23,8 +25,17 @@ test('ordering is off unless ONLINE_ORDERING_ENABLED=true; on without Square lis
 			SQUARE_ACCESS_TOKEN: 't',
 			SQUARE_ENV: 'sandbox',
 			SQUARE_ONLINE_LOCATION_ID: 'L',
+			SQUARE_APPLICATION_ID: 'sandbox-sq0idb-x',
 		}),
-		{ enabled: true, square: { token: 't', environment: 'sandbox', locationId: 'L' } },
+		{
+			enabled: true,
+			square: {
+				token: 't',
+				environment: 'sandbox',
+				locationId: 'L',
+				applicationId: 'sandbox-sq0idb-x',
+			},
+		},
 	)
 	assert.throws(() => loadOrderingConfig({ ONLINE_ORDERING_ENABLED: 'yes' }), /true or false/)
 })
@@ -71,6 +82,7 @@ const valid = {
 	email: ' Pat@Example.com ',
 	phone: '+1 (917) 555-0123',
 	idempotencyKey: 'key-12345678',
+	cardToken: 'cnon:card-nonce-ok',
 }
 
 test('order input: trims, lowercases the email, formats the phone', () => {
@@ -118,12 +130,13 @@ test('per-lb prices say they are estimates', () => {
 
 // Routes, with fake ordering behind them
 const base = { subscribe: async () => {}, unsubscribe: async () => true }
-const placed = { orderNumber: 'ABC234', status: 'pending' } as PlacedOrder
+const placed = { orderNumber: 'ABC234', status: 'confirmed' } as PlacedOrder
 const appWith = (ordering?: Partial<OrderingDeps>) =>
 	createApp({
 		...base,
 		ordering: ordering && {
 			enabled: true,
+			payments: null,
 			menu: async () => ({ run: null }),
 			place: async () => placed,
 			...ordering,
@@ -150,7 +163,7 @@ test('while ordering is off: the menu says so and orders are refused', async () 
 test('the menu is never cached', async () => {
 	const res = await appWith({}).request('/api/order-menu')
 	assert.equal(res.headers.get('cache-control'), 'no-store')
-	assert.deepEqual(await res.json(), { enabled: true, run: null })
+	assert.deepEqual(await res.json(), { enabled: true, payments: null, run: null })
 })
 
 test('a valid order is placed (201) with the summary', async () => {

@@ -131,17 +131,18 @@ variable "acme_email" {
 }
 
 variable "farm_online_ordering" {
-  description = "Turns on customer ordering on the farm site's /order page. Keep false until deposits are taken (online-ordering-menu-spec.md, step 3): until then an order would be placed without payment."
+  description = "Turns on customer ordering on the farm site's /order page, which takes a deposit by card. Turn on once farm_square is set up (including application_id) and a test order has gone through."
   type        = bool
   default     = false
 }
 
 variable "farm_square" {
-  description = "Square settings for farm online ordering (online-ordering-menu-spec.md): an access token, the \"Online orders\" location, and the attribute IDs printed by npm run farm:square:setup. Null: the farm admin works, but Open ordering says Square isn't set up."
+  description = "Square settings for farm online ordering (online-ordering-menu-spec.md): an access token (ITEMS_READ and PAYMENTS_WRITE), the \"Online orders\" location, the application ID for the card form, and the attribute IDs printed by npm run farm:square:setup. Null: the farm admin works, but Open ordering says Square isn't set up."
   type = object({
     access_token          = string
     environment           = optional(string, "production")
     online_location_id    = string
+    application_id        = optional(string, "") # for the card form on /order; needed once ordering is on
     attr_orderable_id     = string
     attr_maxqty_id        = string
     attr_avgweight_id     = string

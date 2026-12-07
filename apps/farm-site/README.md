@@ -74,7 +74,9 @@ Online pre-orders for delivery runs (spec: `online-ordering-menu-spec.md` at the
 
 `/order` (`src/pages/order.astro`) is rendered per request from farm-api's `GET /api/order-menu`, at `FARM_API_URL`. It shows the earliest open run whose deadline hasn't passed. The page's script takes the customer through four steps: pickup and items, details, review, confirmation. It then posts to `POST /api/orders`, which checks everything again on the server.
 
-Ordering is **off** unless farm-api has `ONLINE_ORDERING_ENABLED=true`. While it's off, `/order` says the next ordering window opens soon and shows the email signup. Keep it off in production until deposits are taken.
+Ordering is **off** unless farm-api has `ONLINE_ORDERING_ENABLED=true`. While it's off, `/order` says the next ordering window opens soon and shows the email signup.
+
+The review step takes the deposit with **Square's card form** (Web Payments SDK). The card is typed into Square's form and turned into a one-time token; the card itself never reaches our servers. In sandbox, use Square's test card `4111 1111 1111 1111` with CVV `111`, any future expiry and ZIP `12345`.
 
 To try it locally (from the repo root), add `ONLINE_ORDERING_ENABLED=true` and the `SQUARE_*` settings to `.env.dev`. Then open a run in the admin and run:
 

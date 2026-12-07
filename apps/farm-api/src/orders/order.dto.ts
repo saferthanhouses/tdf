@@ -28,14 +28,17 @@ export const orderInput = z.object({
 	name: z.string().trim().min(1, 'Enter your name').max(255),
 	email: z.string().trim().toLowerCase().max(254).pipe(z.email('Enter a valid email address')),
 	phone,
+	// One per attempt: a repeat of the same attempt (double click, network retry) can't order twice
 	idempotencyKey: z.string().min(8).max(64),
+	// From the Web Payments SDK's card form; the card itself never reaches us
+	cardToken: z.string().min(1, 'Enter your card details').max(500),
 })
 export type OrderInput = z.infer<typeof orderInput>
 
-// POST /api/orders response: the order as placed
+// POST /api/orders response: the order as placed, its deposit paid
 export interface PlacedOrder {
 	orderNumber: string
-	status: 'pending'
+	status: 'confirmed'
 	run: { name: string; deadlineText: string }
 	stop: { name: string; address: string; windowText: string }
 	lines: {
@@ -81,7 +84,14 @@ export interface MenuStop {
 	windowText: string // "Sat, Jan 10, 10:00 AM – 12:00 PM"
 }
 
-// GET /api/order-menu response: what /order shows
+// For Square's card form on /order (public values only)
+export interface BrowserPayments {
+	applicationId: string
+	locationId: string
+	sdkUrl: string // the Web Payments SDK, sandbox or production
+}
+
+// GET /api/order-menu response (with `enabled` and `payments`, see the controller): what /order shows
 export interface OrderMenu {
 	run: {
 		id: number

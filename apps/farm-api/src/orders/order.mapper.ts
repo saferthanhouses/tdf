@@ -80,7 +80,7 @@ export function toOrderMenu(
 export function toPlacedOrder({ order, lines }: OrderWithLines): PlacedOrder {
 	return {
 		orderNumber: order.short_code,
-		status: 'pending',
+		status: 'confirmed',
 		run: { name: order.run_name, deadlineText: formatNy(order.order_deadline) },
 		stop: {
 			name: order.stop_name,

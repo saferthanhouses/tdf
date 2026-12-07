@@ -12,6 +12,8 @@ export const prerender = false;
 
 const menu = await fetchOrderMenu();
 const run = menu.ok && menu.enabled ? menu.run : null;
+// Without Square's card form there's no deposit, so no ordering (farm-api refuses orders then too)
+const payments = menu.ok ? menu.payments : null;
 Astro.response.headers.set("Cache-Control", "no-store");
 ---
 
@@ -23,7 +25,7 @@ Astro.response.headers.set("Cache-Control", "no-store");
     : undefined}
 >
   {
-    !menu.ok ? (
+    !menu.ok || (run && !payments) ? (
       <p class="notice">
         Online ordering is unavailable right now. Please try again in a few minutes, or{" "}
         <a href={`mailto:${site.email}`}>email us</a>.
@@ -34,7 +36,7 @@ Astro.response.headers.set("Cache-Control", "no-store");
         <EmailSignup title="Get farm updates" />
       </>
     ) : (
-      <div class="order" data-order data-run={JSON.stringify(run)}>
+      <div class="order" data-order data-run={JSON.stringify(run)} data-payments={JSON.stringify(payments)}>
         <noscript>
           <p class="notice">
             Ordering online needs JavaScript. You can also <a href={`mailto:${site.email}`}>email us your order</a>.
@@ -127,17 +129,20 @@ Astro.response.headers.set("Cache-Control", "no-store");
           </form>
         </section>
 
-        {/* 3. Review */}
+        {/* 3. Review and pay */}
         <section class="panel" data-panel="review" hidden>
-          <h2>4. Review and place your order</h2>
+          <h2>4. Review and pay your deposit</h2>
           <div data-review />
+          <h3 class="card-heading">Pay the {dollars(run.depositCents)} deposit by card</h3>
+          {/* Square's card form (Web Payments SDK) goes here: the card never reaches our server */}
+          <div id="card-container" class="card-container"><p class="muted small">Loading the card form…</p></div>
           <label class="agree">
             <input type="checkbox" data-agree />
             I understand the {dollars(run.depositCents)} deposit is non-refundable. It's applied toward my total at pickup.
           </label>
           <div class="actions">
             <button class="btn btn--ghost" type="button" data-next="details">Back</button>
-            <button class="btn" type="button" data-place disabled>Place order</button>
+            <button class="btn" type="button" data-place disabled>Pay {dollars(run.depositCents)} and place order</button>
           </div>
         </section>
 
@@ -151,7 +156,7 @@ Astro.response.headers.set("Cache-Control", "no-store");
 </PageLayout>
 
 <script>
-  import type { OrderRun } from "@/lib/order";
+  import type { OrderPayments, OrderRun } from "@/lib/order";
 
   const usd = (cents: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
   const escape = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -253,18 +258,61 @@ Astro.response.headers.set("Cache-Control", "no-store");
         <p class="muted small">Items sold by weight are estimates; the final price is by weight at pickup.</p>`;
       agree.checked = false;
       place.disabled = true;
-      // One key per review: a double click or retry can't make a second order.
+      // One key per attempt: a double click or retry of the same attempt can't make a second order.
       idempotencyKey = crypto.randomUUID();
+      retryToken = null;
       show("review");
+      void loadCard();
     });
     agree.addEventListener("change", () => (place.disabled = !agree.checked));
 
+    // Square's card form (Web Payments SDK), loaded once, when the review step is first shown.
+    type SquareCard = { tokenize(): Promise<{ status: string; token?: string; errors?: { message: string }[] }> };
+    const payments: OrderPayments = JSON.parse(root.dataset.payments!);
+    const cardContainer = root.querySelector<HTMLElement>("#card-container")!;
+    let card: Promise<SquareCard | null> | null = null;
+    const loadCard = () =>
+      (card ??= (async () => {
+        await new Promise((resolve, reject) => {
+          const script = document.createElement("script");
+          script.src = payments.sdkUrl;
+          script.onload = resolve;
+          script.onerror = reject;
+          document.head.append(script);
+        });
+        const square = (window as unknown as { Square: { payments(appId: string, locationId: string): { card(): Promise<SquareCard & { attach(selector: string): Promise<void> }> } } }).Square;
+        const form = await square.payments(payments.applicationId, payments.locationId).card();
+        cardContainer.replaceChildren();
+        await form.attach("#card-container");
+        return form;
+      })().catch(err => {
+        console.error("card form failed to load", err);
+        cardContainer.innerHTML = `<p class="notice">The card form couldn't load. Please refresh the page, or email us your order.</p>`;
+        card = null;
+        return null;
+      }));
+
+    // After "we couldn't confirm your payment" (no answer from Square), retrying must send the very
+    // same request, card token included, so Square can match it to the first payment.
+    let retryToken: string | null = null;
+    const placeLabel = place.textContent;
+
     place.addEventListener("click", async () => {
       place.disabled = true;
-      place.textContent = "Placing order…";
+      place.textContent = "Paying…";
       say("");
       const form = new FormData(details);
+      let cardToken = retryToken;
       try {
+        if (!cardToken) {
+          const ready = await loadCard();
+          if (!ready) return say("The card form isn't available. Please refresh the page and try again.");
+          const result = await ready.tokenize();
+          if (result.status !== "OK" || !result.token) {
+            return say(result.errors?.map(e => e.message).join(" ") || "Please check your card details.");
+          }
+          cardToken = result.token;
+        }
         const res = await fetch("/api/orders", {
           method: "POST",
           headers: { "Content-Type": "application/json", Accept: "application/json" },
@@ -276,13 +324,18 @@ Astro.response.headers.set("Cache-Control", "no-store");
             email: form.get("email"),
             phone: form.get("phone"),
             idempotencyKey,
+            cardToken,
           }),
         });
         const body = await res.json().catch(() => ({ error: "Something went wrong. Please try again." }));
         if (res.ok) return confirm(body);
 
+        retryToken = body.code === "payment_unknown" ? cardToken : null;
         // Put the page right, then say what happened.
-        if (body.code === "sold_out" || body.code === "not_on_menu") {
+        if (body.code === "payment_failed") {
+          // Declined: nothing was charged. The next try is a new attempt, with a new card token.
+          idempotencyKey = crypto.randomUUID();
+        } else if (body.code === "sold_out" || body.code === "not_on_menu") {
           markSoldOut(body.variationIds ?? []);
           show("choose");
         } else if (body.code === "over_max" || body.code === "under_minimum" || body.code === "unknown_stop") {
@@ -296,9 +349,11 @@ Astro.response.headers.set("Cache-Control", "no-store");
         }
         say(body.error ?? "Something went wrong. Please try again.");
       } catch {
-        say("We couldn't reach the farm just now. Check your connection and try again.");
+        // No answer: the order may have gone through, so the retry must be the same request.
+        retryToken = cardToken;
+        say("We couldn't reach the farm just now. Check your connection and try again: you won't be charged twice.");
       } finally {
-        place.textContent = "Place order";
+        place.textContent = placeLabel;
         place.disabled = !agree.checked;
       }
     });
@@ -323,7 +378,7 @@ Astro.response.headers.set("Cache-Control", "no-store");
         <p><strong>Pickup:</strong> ${escape(order.stop.name)}, ${escape(order.stop.windowText)}<br><span class="muted">${escape(order.stop.address)}</span></p>
         <table class="summary">${rows}
           <tr class="total"><td>Estimated total</td><td>${usd(order.estTotalCents)}</td></tr>
-          <tr><td>Deposit</td><td>${usd(order.depositCents)}</td></tr>
+          <tr><td>Deposit paid</td><td>${usd(order.depositCents)}</td></tr>
           <tr><td>Balance at pickup (estimated)</td><td>${usd(order.balanceCents)}</td></tr>
         </table>
         <p>Your deposit is applied toward your total at pickup. The balance is paid by card or cash when you collect your order.</p>
