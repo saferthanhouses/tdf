@@ -7,12 +7,12 @@ import { placeOrder } from '../orders/order.service.js'
 import type { ChargeResult } from '../orders/payments.js'
 import { addStop, createRun, openRun } from '../runs.js'
 import { useTestDatabase } from '../testing/database.js'
-import type { EmailMessage, PushMessage, SendResult } from './notification.dto.js'
+import type { EmailMessage, SendResult } from './notification.dto.js'
 import { createMessageDelivery } from './notification.service.js'
 
 const db = useTestDatabase()
 const placedAt = new Date('2026-12-05T12:00:00Z')
-// Pickup Sat Dec 12, 10am–noon New York: the reminder is due Fri Dec 11, 9am New York (14:00 UTC).
+// Pickup Sat Dec 12, 10am–noon New York: the reminder is due Fri Dec 11, 9am New York (14:00Z).
 const pickupStart = new Date('2026-12-12T15:00:00Z')
 const reminderDue = new Date('2026-12-11T14:00:00Z')
 
@@ -96,38 +96,29 @@ const messages = (orderId: string) =>
 const message = async (orderId: string, kind: string) =>
 	(await messages(orderId)).find(m => m.kind === kind)
 
-// Fake senders: record what they were given, answer with the next result (or the last one).
-function senders(emailResults: SendResult[] = [], pushResults: SendResult[] = []) {
-	const sent = {
-		emails: [] as { message: EmailMessage; key: string }[],
-		pushes: [] as PushMessage[],
-	}
-	const next = (results: SendResult[]): SendResult =>
+// A fake sender: records what it was given, answers with the next result (or the last one).
+function senders(results: SendResult[] = []) {
+	const sent = { emails: [] as { message: EmailMessage; key: string }[] }
+	const next = (): SendResult =>
 		(results.length > 1 ? results.shift() : results[0]) ?? { outcome: 'sent', providerId: 'id-1' }
 	return {
 		sent,
+		ownerEmail: 'orders@example.com',
 		sendEmail: async (message: EmailMessage, key: string) => {
 			sent.emails.push({ message, key })
-			return next(emailResults)
-		},
-		sendPush: async (message: PushMessage) => {
-			sent.pushes.push(message)
-			return next(pushResults)
+			return next()
 		},
 	}
 }
 
 // --- Queuing
 
-test('a paid order queues its confirmation and the owner alert, and kicks delivery', async () => {
+test('a paid order queues its confirmation and kicks delivery', async () => {
 	const { id, confirmed } = await order()
 	const queued = await messages(id)
 	assert.deepEqual(
 		queued.map(m => [m.kind, m.status, m.attempts]),
-		[
-			['confirmation', 'pending', 0],
-			['owner_alert', 'pending', 0],
-		],
+		[['confirmation', 'pending', 0]],
 	)
 	assert.equal(confirmed, 1)
 })
@@ -146,20 +137,16 @@ test('a declined order queues nothing', async () => {
 
 // --- Delivery
 
-test('delivery sends the confirmation by email and the alert by push, once', async () => {
+test('delivery sends the confirmation, once', async () => {
 	const { id } = await order()
-	const fake = senders(
-		[{ outcome: 'sent', providerId: 'resend-1' }],
-		[{ outcome: 'sent', providerId: 'ntfy-1' }],
-	)
+	const fake = senders([{ outcome: 'sent', providerId: 'resend-1' }])
 	const delivery = createMessageDelivery({ db: db(), ...fake, now: () => placedAt })
 
 	const report = await delivery.runOnce()
-	assert.ok(report.sent >= 2)
+	assert.ok(report.sent >= 1)
 	const confirmation = fake.sent.emails.find(e => e.key === `${id}-confirmation`)
 	assert.ok(confirmation, 'confirmation sent, keyed by order and kind')
 	assert.equal(confirmation.message.to, 'pat@example.com')
-	assert.ok(fake.sent.pushes.some(p => p.title.startsWith('New order #')))
 
 	const sent = await message(id, 'confirmation')
 	assert.equal(sent?.status, 'sent')
@@ -214,19 +201,17 @@ test('a message the provider rejects is marked failed and not retried', async ()
 	assert.equal(failed?.last_error, 'Resend HTTP 422 validation_error')
 })
 
-test('a channel that is not set up: its messages are skipped, the other channel still sends', async () => {
+test('email not set up: messages are skipped, not kept waiting', async () => {
 	const { id } = await order()
-	const fake = senders()
 	await createMessageDelivery({
 		db: db(),
-		sendEmail: fake.sendEmail,
-		sendPush: null,
+		sendEmail: null,
+		ownerEmail: null,
 		now: () => placedAt,
 	}).runOnce()
-	assert.equal((await message(id, 'confirmation'))?.status, 'sent')
-	const alert = await message(id, 'owner_alert')
-	assert.equal(alert?.status, 'skipped')
-	assert.equal(alert?.last_error, "push isn't set up")
+	const confirmation = await message(id, 'confirmation')
+	assert.equal(confirmation?.status, 'skipped')
+	assert.equal(confirmation?.last_error, "email isn't set up")
 })
 
 test('a message for an order that is no longer confirmed is skipped', async () => {
@@ -263,9 +248,8 @@ test('reminders: queued from 9am New York the day before pickup, sent once', asy
 
 test('no reminder for an order placed after the reminder time, or one not confirmed', async () => {
 	const late = await order()
-	await sql`update orders set created_at = ${new Date(reminderDue.getTime() + 60_000)} where id = ${late.id}`.execute(
-		db(),
-	)
+	const afterReminder = new Date(reminderDue.getTime() + 60_000)
+	await sql`update orders set created_at = ${afterReminder} where id = ${late.id}`.execute(db())
 	const cancelled = await order()
 	await db()
 		.updateTable('orders')
@@ -312,7 +296,7 @@ test('kicks during a round run one more round, never two at once', async () => {
 	const delivery = createMessageDelivery({
 		db: db(),
 		sendEmail: slow,
-		sendPush: slow,
+		ownerEmail: null,
 		now: () => placedAt,
 	})
 	delivery.kick()

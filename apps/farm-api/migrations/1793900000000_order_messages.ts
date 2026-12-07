@@ -1,16 +1,14 @@
 import { sql, type Kysely } from 'kysely'
 
-// The outbox for messages about orders: the customer's confirmation and reminder emails, and the
-// owner's notification of each new order. A row says a message is owed and where its delivery got
-// to; the message itself is rendered from the order when it's sent, so no content is stored here.
-// One of each kind per order (the primary key), so a retried request can't queue it twice.
+// The outbox for emails about orders. A row says an email is owed and where its delivery got to;
+// the email itself is rendered when it's sent, so no content is stored here.
+// - order_messages: the customer's confirmation and reminder, one of each per order (the primary
+//   key), so a retried request can't queue one twice
+// - daily_summaries: the owner's evening summary, one per day
 export async function up(db: Kysely<any>): Promise<void> {
+	await db.schema.createType('order_message_kind').asEnum(['confirmation', 'reminder']).execute()
 	await db.schema
-		.createType('order_message_kind')
-		.asEnum(['confirmation', 'reminder', 'owner_alert'])
-		.execute()
-	await db.schema
-		.createType('order_message_status')
+		.createType('message_status')
 		.asEnum(['pending', 'sent', 'failed', 'skipped'])
 		.execute()
 
@@ -18,29 +16,49 @@ export async function up(db: Kysely<any>): Promise<void> {
 		.createTable('order_messages')
 		.addColumn('order_id', 'uuid', col => col.notNull().references('orders.id').onDelete('cascade'))
 		.addColumn('kind', sql`order_message_kind`, col => col.notNull())
-		.addColumn('status', sql`order_message_status`, col => col.notNull().defaultTo('pending'))
-		.addColumn('attempts', 'integer', col => col.notNull().defaultTo(0))
-		.addColumn('next_attempt_at', 'timestamptz', col => col.notNull().defaultTo(sql`now()`))
-		// The provider's answer for the last failed attempt (may quote the recipient's address)
-		.addColumn('last_error', 'text')
-		// The provider's ID for the sent message (Resend's email ID, ntfy's message ID)
-		.addColumn('provider_id', 'varchar(255)')
-		.addColumn('created_at', 'timestamptz', col => col.notNull().defaultTo(sql`now()`))
-		.addColumn('sent_at', 'timestamptz')
+		.$call(deliveryColumns)
 		.addPrimaryKeyConstraint('order_messages_pkey', ['order_id', 'kind'])
 		.execute()
 
-	// What the delivery loop asks for every minute
+	// The day is the New York date the summary covers (the 24 hours up to that evening).
 	await db.schema
-		.createIndex('order_messages_due')
-		.on('order_messages')
-		.column('next_attempt_at')
-		.where(sql.ref('status'), '=', 'pending')
+		.createTable('daily_summaries')
+		.addColumn('day', 'date', col => col.primaryKey())
+		.$call(deliveryColumns)
 		.execute()
+
+	// What the delivery loop asks for every minute
+	for (const table of ['order_messages', 'daily_summaries']) {
+		await db.schema
+			.createIndex(`${table}_due`)
+			.on(table)
+			.column('next_attempt_at')
+			.where(sql.ref('status'), '=', 'pending')
+			.execute()
+	}
+}
+
+// Where a message's delivery got to: shared by both tables
+function deliveryColumns<T extends { addColumn: (...args: any[]) => T }>(table: T): T {
+	return (
+		table
+			.addColumn('status', sql`message_status`, (col: any) => col.notNull().defaultTo('pending'))
+			.addColumn('attempts', 'integer', (col: any) => col.notNull().defaultTo(0))
+			.addColumn('next_attempt_at', 'timestamptz', (col: any) =>
+				col.notNull().defaultTo(sql`now()`),
+			)
+			// The provider's answer for the last failed attempt (may quote the recipient's address)
+			.addColumn('last_error', 'text')
+			// Resend's ID for the sent email
+			.addColumn('provider_id', 'varchar(255)')
+			.addColumn('created_at', 'timestamptz', (col: any) => col.notNull().defaultTo(sql`now()`))
+			.addColumn('sent_at', 'timestamptz')
+	)
 }
 
 export async function down(db: Kysely<any>): Promise<void> {
+	await db.schema.dropTable('daily_summaries').execute()
 	await db.schema.dropTable('order_messages').execute()
-	await db.schema.dropType('order_message_status').execute()
+	await db.schema.dropType('message_status').execute()
 	await db.schema.dropType('order_message_kind').execute()
 }

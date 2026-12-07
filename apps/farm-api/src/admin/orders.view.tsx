@@ -9,7 +9,6 @@ import type { AdminOrder, MessageState, RunOrders } from '../orders/order.dto.js
 
 const MESSAGE_LABELS: Record<OrderMessageKind, string> = {
 	confirmation: 'Confirmation email',
-	owner_alert: 'Your alert',
 	reminder: 'Reminder email',
 }
 const STATE_LABELS: Record<MessageState, string> = {

@@ -104,14 +104,14 @@ test('the orders list: by stop, with customers, items, totals and message status
 			message: 'Declined',
 		}),
 	)
-	// Pat's confirmation is refused by the provider; the alerts aren't set up.
+	// Pat's confirmation is refused by the provider.
 	await createMessageDelivery({
 		db: db(),
 		sendEmail: async m =>
 			m.to === 'pat@example.com'
 				? { outcome: 'rejected', detail: 'Resend HTTP 422 invalid to address' }
 				: { outcome: 'sent', providerId: 'e1' },
-		sendPush: null,
+		ownerEmail: null,
 		now: () => now,
 	}).runOnce()
 
@@ -122,7 +122,8 @@ test('the orders list: by stop, with customers, items, totals and message status
 	assert.equal(res.status, 200)
 	const page = await text(res)
 	// Totals count confirmed orders only: 2 orders, 3 items, $50 deposits, $60 + ~$65.25
-	assert.ok(page.includes('2 orders</strong>, 3 items · deposits $50.00 · estimated $125.25'), page)
+	const totals = '2 orders</strong>, 3 items · deposits $50.00 · estimated $125.25'
+	assert.ok(page.includes(totals), page)
 	// Stops in route order, each with its orders
 	assert.ok(page.indexOf('Bushwick') < page.indexOf('Astoria'))
 	for (const expected of [
@@ -143,7 +144,6 @@ test('the orders list: by stop, with customers, items, totals and message status
 		page,
 		/Confirmation email: FAILED<span class="muted"> \(Resend HTTP 422 invalid to address\)/,
 	)
-	assert.match(page, /Your alert: skipped<span class="muted"> \(push isn&#39;t set up\)/)
 	assert.ok(page.includes('Confirmation email: sent'))
 	assert.ok(page.includes('Reminder email: not yet'))
 	// The declined attempt is listed separately, not as an order

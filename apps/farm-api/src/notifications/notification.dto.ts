@@ -1,5 +1,5 @@
-// The messages this feature sends, and what a sender reports back. Provider shapes (Resend, ntfy)
-// stay in their adapters.
+// The emails this feature sends, and what the sender reports back. Resend's own shapes stay in its
+// adapter.
 
 export interface EmailMessage {
 	to: string
@@ -10,12 +10,6 @@ export interface EmailMessage {
 	attachments?: { filename: string; content: string }[]
 }
 
-export interface PushMessage {
-	title: string // ASCII: it travels in an HTTP header
-	body: string
-	tags?: string[]
-}
-
 export type SendResult =
 	| { outcome: 'sent'; providerId: string | null }
 	// Worth trying again later: no answer, a rate limit, a server error or a setup problem
@@ -23,7 +17,5 @@ export type SendResult =
 	// Will never work as sent (e.g. an invalid address): stop trying
 	| { outcome: 'rejected'; detail: string }
 
-// Each takes a key that's the same every time the same message is sent, so a provider that
-// supports idempotency can drop repeats.
+// Takes a key that's the same every time the same email is sent, so the provider can drop repeats.
 export type SendEmail = (message: EmailMessage, idempotencyKey: string) => Promise<SendResult>
-export type SendPush = (message: PushMessage) => Promise<SendResult>

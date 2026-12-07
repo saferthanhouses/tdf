@@ -2,40 +2,32 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { calendarFile } from './calendar.js'
 import { loadNotificationConfig } from './notification.config.js'
-import { toConfirmationEmail, toOwnerAlert, toReminderEmail } from './notification.mapper.js'
-import type { OrderForMessage } from './notification.repository.js'
-import { retryDelayMs } from './notification.service.js'
-import { ntfySender } from './ntfy.js'
+import { toConfirmationEmail, toDailySummaryEmail, toReminderEmail } from './notification.mapper.js'
+import type { OrderForMessage, PlacedOrderRow } from './notification.repository.js'
+import { retryDelayMs, summaryWindow } from './notification.service.js'
 import { resendSender } from './resend.js'
 
 // --- Settings
 
-test('email needs all three settings; ntfy needs a topic URL; both are optional', () => {
+test('email needs all three settings, and is optional', () => {
 	assert.deepEqual(loadNotificationConfig({}), {
-		email: { missing: ['RESEND_API_KEY', 'EMAIL_FROM', 'OWNER_EMAIL'] },
-		ntfy: null,
+		missing: ['RESEND_API_KEY', 'EMAIL_FROM', 'OWNER_EMAIL'],
 	})
 	assert.deepEqual(
 		loadNotificationConfig({
 			RESEND_API_KEY: 're_x',
 			EMAIL_FROM: 'Thistledown Farm <orders@example.com>',
-			OWNER_EMAIL: 'joe@example.com',
-			NTFY_URL: 'https://ntfy.sh/thistledown-abc123',
-			NTFY_TOKEN: 'tk_x',
+			OWNER_EMAIL: ' orders@example.com ',
 		}),
 		{
-			email: {
-				resendApiKey: 're_x',
-				from: 'Thistledown Farm <orders@example.com>',
-				replyTo: 'joe@example.com',
-			},
-			ntfy: { topicUrl: 'https://ntfy.sh/thistledown-abc123', token: 'tk_x' },
+			resendApiKey: 're_x',
+			from: 'Thistledown Farm <orders@example.com>',
+			ownerEmail: 'orders@example.com',
 		},
 	)
-	assert.deepEqual(loadNotificationConfig({ RESEND_API_KEY: 're_x' }).email, {
+	assert.deepEqual(loadNotificationConfig({ RESEND_API_KEY: 're_x' }), {
 		missing: ['EMAIL_FROM', 'OWNER_EMAIL'],
 	})
-	assert.throws(() => loadNotificationConfig({ NTFY_URL: 'https://ntfy.sh/' }), /full topic URL/)
 })
 
 // --- Resend
@@ -50,7 +42,7 @@ const email = { to: 'pat@example.com', subject: 'S', html: '<p>H</p>', text: 'T'
 const settings = {
 	resendApiKey: 're_secret',
 	from: 'Farm <o@example.com>',
-	replyTo: 'joe@example.com',
+	ownerEmail: 'joe@example.com',
 }
 
 test('Resend: the request carries the key, idempotency key, reply-to and attachments', async () => {
@@ -76,7 +68,7 @@ test('Resend: the request carries the key, idempotency key, reply-to and attachm
 	})
 })
 
-test('Resend: invalid requests are rejected; setup problems, limits and outages are retried', async () => {
+test('Resend: invalid requests rejected; setup problems, limits and outages retried', async () => {
 	const outcome = async (status: number, name: string) =>
 		(
 			await resendSender(settings, respond(status, { name, message: 'm' }) as typeof fetch)(
@@ -99,34 +91,6 @@ test('Resend: invalid requests are rejected; setup problems, limits and outages 
 	const result = await down(email, 'k')
 	assert.equal(result.outcome, 'retry')
 	assert.ok(!JSON.stringify(result).includes('re_secret'), 'errors never include the API key')
-})
-
-// --- ntfy
-
-test('ntfy: posts the body to the topic with a title, tags and optional token', async () => {
-	const seen: { url?: string; init?: RequestInit } = {}
-	const push = ntfySender(
-		{ topicUrl: 'https://ntfy.sh/topic', token: 'tk' },
-		respond(200, { id: 'm1' }, seen) as typeof fetch,
-	)
-	assert.deepEqual(await push({ title: 'New order #ABC234', body: 'Body', tags: ['package'] }), {
-		outcome: 'sent',
-		providerId: 'm1',
-	})
-	assert.equal(seen.url, 'https://ntfy.sh/topic')
-	assert.equal(seen.init!.body, 'Body')
-	assert.deepEqual(seen.init!.headers, {
-		Title: 'New order #ABC234',
-		Tags: 'package',
-		Authorization: 'Bearer tk',
-	})
-	const bad = ntfySender(
-		{ topicUrl: 'https://ntfy.sh/t' },
-		respond(400, { error: 'x' }) as typeof fetch,
-	)
-	assert.equal((await bad({ title: 't', body: 'b' })).outcome, 'rejected')
-	const limited = ntfySender({ topicUrl: 'https://ntfy.sh/t' }, respond(429, {}) as typeof fetch)
-	assert.equal((await limited({ title: 't', body: 'b' })).outcome, 'retry')
 })
 
 // --- Calendar file
@@ -239,15 +203,117 @@ test('reminder: stop, address, window and order number', () => {
 	}
 })
 
-test('owner alert: order number, stop, item count and estimated total; no customer details', () => {
-	const alert = toOwnerAlert({ ...order, lines: [{ ...order.lines[0]!, qty: 2 }, order.lines[1]!] })
-	assert.equal(alert.title, 'New order #ABC234')
-	assert.match(
-		alert.body,
-		/Bushwick \(December run\)\n3 items, est\. ~\$90\.25\nDeposit \$25\.00 paid/,
-	)
-	assert.ok(!/Pat|example\.com|Maria/.test(alert.title + alert.body))
-	assert.ok(/^[\x20-\x7e]*$/.test(alert.title), 'the title is ASCII (it travels in a header)')
+// --- Daily summary
+
+test('the summary covers 9pm to 9pm New York time, across a DST change', () => {
+	assert.deepEqual(summaryWindow('2026-12-10'), {
+		from: new Date('2026-12-10T02:00:00Z'),
+		until: new Date('2026-12-11T02:00:00Z'),
+	})
+	// Clocks went back on Nov 1: that day had 25 hours
+	assert.deepEqual(summaryWindow('2026-11-01'), {
+		from: new Date('2026-11-01T01:00:00Z'),
+		until: new Date('2026-11-02T02:00:00Z'),
+	})
+})
+
+const placedRow = (overrides: Partial<PlacedOrderRow>): PlacedOrderRow => ({
+	id: 'o1',
+	short_code: 'ABC234',
+	status: 'confirmed',
+	name: 'Pat Doe',
+	est_total_cents: 6000,
+	created_at: new Date('2026-12-10T15:00:00Z'),
+	run_id: 1,
+	run_name: 'December run',
+	order_deadline: new Date('2026-12-11T00:00:00Z'),
+	stop_name: 'Bushwick',
+	...overrides,
+})
+
+const summaryData = {
+	to: 'orders@example.com',
+	until: new Date('2026-12-11T02:00:00Z'),
+	placed: [
+		placedRow({}),
+		placedRow({ id: 'o2', short_code: 'DEF567', name: 'Lee <b>', status: 'failed' }),
+		placedRow({ id: 'o3', short_code: 'GHJ789', name: 'Sam Roe', est_total_cents: 6525 }),
+	],
+	lines: [
+		{
+			order_id: 'o1',
+			item_name: 'Pie',
+			variation_name: 'Regular',
+			qty: 2,
+			pricing: 'fixed' as const,
+		},
+		{
+			order_id: 'o2',
+			item_name: 'Pie',
+			variation_name: 'Regular',
+			qty: 1,
+			pricing: 'fixed' as const,
+		},
+		{
+			order_id: 'o3',
+			item_name: 'Lamb',
+			variation_name: 'Bone-in',
+			qty: 1,
+			pricing: 'per_lb' as const,
+		},
+	],
+	totals: {
+		orders: [
+			{
+				id: 'o0',
+				run_id: 1,
+				est_total_cents: 6525,
+				deposit_cents: 2500,
+				stop_name: 'Astoria',
+				sort: 0,
+			},
+			{
+				id: 'o1',
+				run_id: 1,
+				est_total_cents: 6000,
+				deposit_cents: 2500,
+				stop_name: 'Bushwick',
+				sort: 1,
+			},
+		],
+		items: [
+			{ run_id: 1, item_name: 'Pie', variation_name: 'Regular', pricing: 'fixed' as const, qty: 2 },
+			{
+				run_id: 1,
+				item_name: 'Lamb',
+				variation_name: 'Bone-in',
+				pricing: 'per_lb' as const,
+				qty: 1,
+			},
+		],
+	},
+}
+
+test("daily summary: the day's orders, what didn't go through, and the run's totals", () => {
+	const message = toDailySummaryEmail(summaryData)
+	assert.equal(message.to, 'orders@example.com')
+	assert.equal(message.subject, "Orders for Thu, Dec 10: 2 new, 1 didn't go through")
+	for (const expected of [
+		"2 new orders in the 24 hours to 9pm, and 1 payment that didn't go through.",
+		'December run (orders close Thu, Dec 10, 7:00 PM)',
+		'#ABC234 Pat Doe, Bushwick: 2 × Pie: $60.00',
+		'#GHJ789 Sam Roe, Bushwick: 1 × Lamb (Bone-in): ~$65.25',
+		'#DEF567 Lee <b> (card declined)',
+		'The run so far: 2 orders · deposits $50.00 · estimated ~$125.25',
+		'By stop: Astoria 1 · Bushwick 1',
+		'- 2 × Pie',
+		'- 1 × Lamb (Bone-in)',
+	]) {
+		assert.ok(message.text.includes(expected), `missing "${expected}"`)
+	}
+	assert.ok(message.html.includes('Lee &lt;b&gt;') && !message.html.includes('Lee <b>'))
+	assert.ok(message.html.includes('<meta charset="utf-8">'))
+	assert.deepEqual(toDailySummaryEmail(summaryData), message, 'the same every time')
 })
 
 test('retries back off from a minute, doubling, up to six hours', () => {

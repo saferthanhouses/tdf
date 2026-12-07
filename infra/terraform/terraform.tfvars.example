@@ -51,10 +51,9 @@ restore_test_do_token = "dop_v1_..."
 #   attr_avgweight_id     = "..."
 #   default_deposit_cents = 2500        # optional
 # }
-# Order messages: confirmation and reminder emails (Resend), and a push for each new order (ntfy).
+# Order emails through Resend: customers' confirmations and reminders, and a daily summary to you.
 # farm_notifications = {
 #   resend_api_key = "re_..."
 #   email_from     = "Thistledown Farm <orders@yourdomain>"   # a domain verified in Resend
-#   owner_email    = "you@yourdomain"                        # customers reply here
-#   ntfy_url       = "https://ntfy.sh/<long random topic>"   # subscribe to it in the ntfy app
+#   owner_email    = "orders@yourdomain"   # customers reply here; the daily summary goes here
 # }

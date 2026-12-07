@@ -1,5 +1,5 @@
-// Every database query for messages about orders: the outbox (order_messages) and the order
-// details a message is rendered from.
+// Every database query for emails about orders: the outbox (order_messages, daily_summaries) and
+// the order details an email is rendered from.
 import { sql, type Kysely } from 'kysely'
 import type { Database, OrderMessageKind } from '../database.js'
 import { TIME_ZONE } from '../time.js'
@@ -23,7 +23,8 @@ export async function queueMessages(
 // Reminders are due at 9am New York time the day before pickup, for confirmed orders placed
 // before then whose pickup hasn't started. (An order placed later already has its confirmation.)
 export async function queueDueReminders(db: Db, now: Date) {
-	const remindAt = sql<Date>`((((s.pickup_start at time zone ${TIME_ZONE})::date - 1) + time '09:00') at time zone ${TIME_ZONE})`
+	const dayBefore = sql`((s.pickup_start at time zone ${TIME_ZONE})::date - 1)`
+	const remindAt = sql<Date>`((${dayBefore} + time '09:00') at time zone ${TIME_ZONE})`
 	const result = await db
 		.insertInto('order_messages')
 		.columns(['order_id', 'kind', 'next_attempt_at'])
@@ -56,17 +57,149 @@ export const findDueMessages = (db: Db, now: Date, limit: number) =>
 		.limit(limit)
 		.execute()
 
-type MessageKey = { order_id: string; kind: OrderMessageKind }
+// --- Daily summaries
 
-const updateMessage = (db: Db, { order_id, kind }: MessageKey) =>
+export const findSummary = (db: Db, day: string) =>
+	db.selectFrom('daily_summaries').select('status').where('day', '=', day).executeTakeFirst()
+
+// Pending (due from `now`), or skipped with the reason. Once per day: a second call is a no-op.
+export async function insertSummary(
+	db: Db,
+	day: string,
+	now: Date,
+	skipReason: string | null = null,
+) {
+	await db
+		.insertInto('daily_summaries')
+		.values({
+			day,
+			next_attempt_at: now,
+			...(skipReason && { status: 'skipped', last_error: skipReason }),
+		})
+		.onConflict(oc => oc.doNothing())
+		.execute()
+}
+
+export const findDueSummaries = (db: Db, now: Date, limit: number) =>
 	db
-		.updateTable('order_messages')
-		.where('order_id', '=', order_id)
-		.where('kind', '=', kind)
+		.selectFrom('daily_summaries')
+		.select([sql<string>`day::text`.as('day'), 'attempts'])
 		.where('status', '=', 'pending')
+		.where('next_attempt_at', '<=', now)
+		.orderBy('day')
+		.limit(limit)
+		.execute()
 
-export async function markSent(db: Db, key: MessageKey, providerId: string | null, now: Date) {
-	await updateMessage(db, key)
+// Orders placed in [from, to): new ones and payments that didn't go through
+export const findOrdersPlacedBetween = (db: Db, from: Date, to: Date) =>
+	db
+		.selectFrom('orders as o')
+		.innerJoin('delivery_runs as r', 'r.id', 'o.run_id')
+		.innerJoin('stops as s', 's.id', 'o.stop_id')
+		.select([
+			'o.id',
+			'o.short_code',
+			'o.status',
+			'o.name',
+			'o.est_total_cents',
+			'o.created_at',
+			'r.id as run_id',
+			'r.name as run_name',
+			'r.order_deadline',
+			's.name as stop_name',
+		])
+		.where('o.created_at', '>=', from)
+		.where('o.created_at', '<', to)
+		.where('o.status', 'in', ['confirmed', 'failed', 'pending'])
+		.orderBy('r.order_deadline')
+		.orderBy('o.created_at')
+		.execute()
+
+export type PlacedOrderRow = Awaited<ReturnType<typeof findOrdersPlacedBetween>>[number]
+
+// Confirmed orders on these runs placed before `asOf`: the runs' totals as they stood then (so a
+// retried summary is the same email)
+export async function findRunTotals(db: Db, runIds: number[], asOf: Date) {
+	if (!runIds.length) return { orders: [], items: [] }
+	const confirmed = (eb: Db) =>
+		eb
+			.selectFrom('orders as o')
+			.where('o.run_id', 'in', runIds)
+			.where('o.status', '=', 'confirmed')
+			.where('o.created_at', '<', asOf)
+	const [orders, items] = await Promise.all([
+		confirmed(db)
+			.innerJoin('stops as s', 's.id', 'o.stop_id')
+			.select([
+				'o.id',
+				'o.run_id',
+				'o.est_total_cents',
+				'o.deposit_cents',
+				's.name as stop_name',
+				's.sort',
+			])
+			.orderBy('s.sort')
+			.orderBy('s.id')
+			.execute(),
+		confirmed(db)
+			.innerJoin('order_lines as l', 'l.order_id', 'o.id')
+			.leftJoin('run_menu_items as m', join =>
+				join
+					.onRef('m.square_variation_id', '=', 'l.square_variation_id')
+					.onRef('m.run_id', '=', 'o.run_id'),
+			)
+			.select([
+				'o.run_id',
+				'l.item_name',
+				'l.variation_name',
+				'l.pricing',
+				sql<number>`sum(l.qty)::int`.as('qty'),
+			])
+			.groupBy(['o.run_id', 'l.item_name', 'l.variation_name', 'l.pricing', 'm.sort'])
+			.orderBy('m.sort')
+			.orderBy('l.item_name')
+			.execute(),
+	])
+	return { orders, items }
+}
+
+export type RunTotalsRows = Awaited<ReturnType<typeof findRunTotals>>
+
+// The lines of these orders (for the summary's list of new orders)
+export async function findLinesOf(db: Db, orderIds: string[]) {
+	if (!orderIds.length) return []
+	return db
+		.selectFrom('order_lines')
+		.select(['order_id', 'item_name', 'variation_name', 'qty', 'pricing'])
+		.where('order_id', 'in', orderIds)
+		.orderBy('item_name')
+		.execute()
+}
+
+// --- Delivery state, for either table: they share the delivery columns
+
+export type DeliveryTarget =
+	| { table: 'order_messages'; order_id: string; kind: OrderMessageKind }
+	| { table: 'daily_summaries'; day: string }
+
+// Only a pending row changes: one already settled isn't touched by a late or repeated answer.
+function updatePending(db: Db, target: DeliveryTarget) {
+	const messages = (t: Extract<DeliveryTarget, { table: 'order_messages' }>) =>
+		db
+			.updateTable('order_messages')
+			.where('order_id', '=', t.order_id)
+			.where('kind', '=', t.kind)
+			.where('status', '=', 'pending')
+	if (target.table === 'order_messages') return messages(target)
+	// The same columns are set either way, so the summaries query can share the messages' type.
+	return db
+		.updateTable('daily_summaries')
+		.where('day', '=', target.day)
+		.where('status', '=', 'pending') as unknown as ReturnType<typeof messages>
+}
+
+export async function markSent(db: Db, key: DeliveryTarget, providerId: string | null, now: Date) {
+	await updatePending(db, key)
 		.set(eb => ({
 			status: 'sent',
 			attempts: eb('attempts', '+', 1),
@@ -77,8 +210,8 @@ export async function markSent(db: Db, key: MessageKey, providerId: string | nul
 		.execute()
 }
 
-export async function markRetry(db: Db, key: MessageKey, error: string, nextAttemptAt: Date) {
-	await updateMessage(db, key)
+export async function markRetry(db: Db, key: DeliveryTarget, error: string, nextAttemptAt: Date) {
+	await updatePending(db, key)
 		.set(eb => ({
 			attempts: eb('attempts', '+', 1),
 			last_error: error,
@@ -87,14 +220,14 @@ export async function markRetry(db: Db, key: MessageKey, error: string, nextAtte
 		.execute()
 }
 
-// Failed: tried and given up. Skipped: not sent on purpose (channel not set up, no longer relevant).
+// Failed: tried and given up. Skipped: not sent on purpose (email not set up, no longer relevant).
 export async function markClosed(
 	db: Db,
-	key: MessageKey,
+	key: DeliveryTarget,
 	status: 'failed' | 'skipped',
 	reason: string,
 ) {
-	await updateMessage(db, key)
+	await updatePending(db, key)
 		.set(eb => ({
 			status,
 			last_error: reason,

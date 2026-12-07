@@ -157,13 +157,11 @@ variable "farm_square" {
 }
 
 variable "farm_notifications" {
-  description = "Messages about farm orders. Email (Resend: an API key for a verified domain, the From address, and the owner's address that customers reply to) sends the confirmation and the reminder the day before pickup. ntfy_url (a topic URL, e.g. https://ntfy.sh/<long random name>) gets a push for each new order. Either can be left empty: its messages are skipped."
+  description = "Emails about farm orders, through Resend: an API key for a verified domain, the From address, and the farm's orders address. Customers get a confirmation and a reminder the day before pickup, and reply to the orders address; it gets a summary each evening there was activity. Left empty, the emails are skipped."
   type = object({
     resend_api_key = optional(string, "")
     email_from     = optional(string, "") # "Thistledown Farm <orders@yourdomain>"
-    owner_email    = optional(string, "") # Reply-To on customer emails
-    ntfy_url       = optional(string, "")
-    ntfy_token     = optional(string, "") # only for a server that needs one
+    owner_email    = optional(string, "") # Reply-To on customer emails; gets the daily summary
   })
   default   = null
   sensitive = true
@@ -172,10 +170,6 @@ variable "farm_notifications" {
       length(compact([var.farm_notifications.resend_api_key, var.farm_notifications.email_from, var.farm_notifications.owner_email])) % 3 == 0
     )
     error_message = "farm_notifications: set resend_api_key, email_from and owner_email together, or none of them."
-  }
-  validation {
-    condition     = var.farm_notifications == null ? true : (var.farm_notifications.ntfy_url == "" || can(regex("^https?://[^/]+/[^/?#]+$", var.farm_notifications.ntfy_url)))
-    error_message = "farm_notifications.ntfy_url must be a full topic URL, e.g. https://ntfy.sh/your-topic."
   }
 }
 

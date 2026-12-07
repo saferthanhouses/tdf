@@ -17,7 +17,7 @@ import type {
 import type { OrderWithLines, RunOrderLineRow, RunOrderRow } from './order.repository.js'
 
 // The messages each order is owed, in the order they're sent
-const MESSAGE_KINDS: OrderMessageKind[] = ['confirmation', 'owner_alert', 'reminder']
+const MESSAGE_KINDS: OrderMessageKind[] = ['confirmation', 'reminder']
 const DEFAULT_VARIATION = 'Regular'
 
 type MenuRow = Selectable<RunMenuItemTable>
