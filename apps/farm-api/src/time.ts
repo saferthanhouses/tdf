@@ -46,6 +46,15 @@ export function toNyInput(date: Date): string {
 	return `${y}-${pad(m)}-${pad(d)}T${pad(h)}:${pad(mi)}`
 }
 
+// The New York date of an instant: "2026-12-10"
+export const nyDate = (date: Date) => toNyInput(date).slice(0, 10)
+
+// A date n days later (or earlier): "2026-12-10", -1 -> "2026-12-09"
+export function shiftDay(day: string, days: number) {
+	const [y, m, d] = day.split('-').map(Number) as [number, number, number]
+	return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10)
+}
+
 const dateTimeFormat = new Intl.DateTimeFormat('en-US', {
 	timeZone: TIME_ZONE,
 	weekday: 'short',
@@ -54,10 +63,24 @@ const dateTimeFormat = new Intl.DateTimeFormat('en-US', {
 	hour: 'numeric',
 	minute: '2-digit',
 })
-const timeFormat = new Intl.DateTimeFormat('en-US', { timeZone: TIME_ZONE, hour: 'numeric', minute: '2-digit' })
+const timeFormat = new Intl.DateTimeFormat('en-US', {
+	timeZone: TIME_ZONE,
+	hour: 'numeric',
+	minute: '2-digit',
+})
+
+const dateFormat = new Intl.DateTimeFormat('en-US', {
+	timeZone: TIME_ZONE,
+	weekday: 'short',
+	month: 'short',
+	day: 'numeric',
+})
 
 // "Thu, Jan 8, 8:00 PM"
 export const formatNy = (date: Date) => dateTimeFormat.format(date)
+
+// "Thu, Jan 8"
+export const formatNyDate = (date: Date) => dateFormat.format(date)
 
 // "Sat, Jan 10, 10:00 AM – 12:00 PM" (both ends on the same day), else both in full.
 export function formatWindow(start: Date, end: Date) {

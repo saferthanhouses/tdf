@@ -51,3 +51,9 @@ restore_test_do_token = "dop_v1_..."
 #   attr_avgweight_id     = "..."
 #   default_deposit_cents = 2500        # optional
 # }
+# Order emails through Resend: customers' confirmations and reminders, and a daily summary to you.
+# farm_notifications = {
+#   resend_api_key = "re_..."
+#   email_from     = "Thistledown Farm <orders@yourdomain>"   # a domain verified in Resend
+#   owner_email    = "orders@yourdomain"   # customers reply here; the daily summary goes here
+# }

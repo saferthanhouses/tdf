@@ -156,6 +156,23 @@ variable "farm_square" {
   }
 }
 
+variable "farm_notifications" {
+  description = "Emails about farm orders, through Resend: an API key for a verified domain, the From address, and the farm's orders address. Customers get a confirmation and a reminder the day before pickup, and reply to the orders address; it gets a summary each evening there was activity. Left empty, the emails are skipped."
+  type = object({
+    resend_api_key = optional(string, "")
+    email_from     = optional(string, "") # "Thistledown Farm <orders@yourdomain>"
+    owner_email    = optional(string, "") # Reply-To on customer emails; gets the daily summary
+  })
+  default   = null
+  sensitive = true
+  validation {
+    condition = var.farm_notifications == null ? true : (
+      length(compact([var.farm_notifications.resend_api_key, var.farm_notifications.email_from, var.farm_notifications.owner_email])) % 3 == 0
+    )
+    error_message = "farm_notifications: set resend_api_key, email_from and owner_email together, or none of them."
+  }
+}
+
 variable "db_mem_limit" {
   type    = string
   default = "1g"

@@ -16,6 +16,7 @@ The admin has no login: Tailscale is the access control. The `farm-admin` contai
 - **Runs:** create a draft run (name, order deadline, deposit), then add and order its stops (name, address, pickup window). Times are entered and shown in New York time. Only drafts can be edited.
 - **Open ordering:** pulls the catalog from Square and previews the menu. It also lists the variations marked "Available to order online" that were left out, and why (no average weight for a per-lb item, not at the Online orders location, variable pricing…). Confirming writes the menu into the run and opens it. If Square changed since the preview, it shows you the preview again.
 - **Refresh the menu:** the same, for an open run with no orders yet. From the first order the menu is frozen.
+- **Orders:** each open run's confirmed orders, by stop in route order: order number, when it was placed, the customer's name, phone and email (as links), what they ordered, the estimated total, deposit and balance, and whether each message went out (a failed one says why). Totals at the top. Payments that didn't go through are listed separately, for "my payment didn't work" questions. Prints without the messages column.
 
 ## Customer ordering
 
@@ -35,6 +36,28 @@ Off unless `ONLINE_ORDERING_ENABLED=true` (`farm_online_ordering` in `terraform.
   - **card declined:** `failed`, and a 402 with a message the customer can act on, e.g. CVV or ZIP. Their next try is a new attempt.
   - **no answer from Square:** left `pending`, with a 503. Retrying the same attempt charges the same order again, so Square returns the first payment instead of charging twice.
 - Orders need Square: a token with ITEMS_READ and PAYMENTS_WRITE, the Online orders location, and `SQUARE_APPLICATION_ID` for the card form. With ordering on but any of these missing, orders are refused.
+
+## Order emails (`src/notifications`)
+
+All sent through Resend, from an outbox. Confirming an order queues its confirmation in `order_messages` in the same transaction, so a paid order is never left without it, and a slow email provider never fails an order. farm-api sends what's owed every minute, and straight after each order:
+
+| Email | To | When |
+|---|---|---|
+| **confirmation** | the customer | when the deposit is paid, with a `.ics` for the pickup window |
+| **reminder** | the customer | 9am New York time the day before pickup (orders placed before then) |
+| **daily summary** | the farm's orders address (`OWNER_EMAIL`) | 9pm New York time, for the 24 hours since 9pm the day before, when there was activity |
+
+- **The daily summary** (`daily_summaries`, one row per day), for each run with activity that day:
+  - the new orders: number, customer, stop, items and estimated total
+  - payments that didn't go through
+  - the run so far: orders, deposits and estimated total, orders per stop, and the items to prepare
+
+  A day with no activity is recorded as skipped and nothing is sent. If farm-api was down at 9pm, the summary goes out when it's back, up to the next evening. The totals count orders up to 9pm, so a retried summary is the same email.
+- **Retries:** after 1 minute, then doubling up to 6 hours, 12 attempts in all. An email the provider refuses outright (an invalid address) is `failed` straight away. Each send carries an idempotency key, so a retry can't send twice.
+- **Skipped**, not sent: email not set up, an order that's no longer confirmed, or a reminder whose pickup has started.
+- **Settings:** `RESEND_API_KEY`, `EMAIL_FROM` and `OWNER_EMAIL` (customers reply there to change or cancel); `farm_notifications` in `terraform.tfvars`. All three or none.
+
+To set up email, add the farm's domain in Resend and the DNS records it gives you (SPF, DKIM), then create an API key with sending access.
 
 ## Square setup
 

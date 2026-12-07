@@ -31,6 +31,7 @@ button.quiet { background: transparent; color: inherit; border-color: var(--line
 .muted { color: var(--muted); } .notice, .error { padding: .5rem .75rem; border-radius: 4px; margin: 1rem 0; }
 .notice { background: #2a7a3b22; } .error { background: #b0303022; }
 .status { font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; padding: .1rem .4rem; border: 1px solid var(--line); border-radius: 4px; }
+ul.plain { list-style: none; margin: 0; padding: 0; } .bad { color: #b03030; font-weight: 600; }
 @media print { header, form, .no-print { display: none; } }
 `
 
@@ -211,6 +212,13 @@ export function RunPage(props: { run: Run; stops: Stop[]; menu: MenuItem[]; orde
 				Order by <strong>{formatNy(run.order_deadline)}</strong> · deposit and minimum {dollars(run.deposit_cents)}
 				{run.opened_at && ` · opened ${formatNy(run.opened_at)}`}
 			</p>
+			{!draft && (
+				<p>
+					<a class="button" href={`${base}/orders`}>
+						Orders ({props.orderCount})
+					</a>
+				</p>
+			)}
 
 			{draft && (
 				<details>

@@ -157,3 +157,56 @@ export async function findOrderWithLines(db: Db, orderId: string) {
 }
 
 export type OrderWithLines = Awaited<ReturnType<typeof findOrderWithLines>>
+
+// --- The admin's orders list
+
+// Every order for a run, with its stop, grouped by stop in route order, oldest first
+export const findRunOrders = (db: Db, runId: number) =>
+	db
+		.selectFrom('orders as o')
+		.innerJoin('stops as s', 's.id', 'o.stop_id')
+		.select([
+			'o.id',
+			'o.short_code',
+			'o.status',
+			'o.name',
+			'o.email',
+			'o.phone',
+			'o.est_total_cents',
+			'o.deposit_cents',
+			'o.square_payment_id',
+			'o.created_at',
+			's.id as stop_id',
+			's.name as stop_name',
+		])
+		.where('o.run_id', '=', runId)
+		.orderBy('s.sort')
+		.orderBy('s.id')
+		.orderBy('o.created_at')
+		.execute()
+
+export type RunOrderRow = Awaited<ReturnType<typeof findRunOrders>>[number]
+
+// The lines of these orders, in the run's menu order
+export async function findLinesForOrders(db: Db, runId: number, orderIds: string[]) {
+	if (!orderIds.length) return []
+	return db
+		.selectFrom('order_lines as l')
+		.leftJoin('run_menu_items as m', join =>
+			join.onRef('m.square_variation_id', '=', 'l.square_variation_id').on('m.run_id', '=', runId),
+		)
+		.select([
+			'l.order_id',
+			'l.item_name',
+			'l.variation_name',
+			'l.qty',
+			'l.pricing',
+			'l.est_price_cents',
+		])
+		.where('l.order_id', 'in', orderIds)
+		.orderBy('m.sort')
+		.orderBy('l.item_name')
+		.execute()
+}
+
+export type RunOrderLineRow = Awaited<ReturnType<typeof findLinesForOrders>>[number]

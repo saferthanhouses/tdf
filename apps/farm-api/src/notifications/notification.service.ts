@@ -1,0 +1,223 @@
+// Emails about orders, through an outbox. Confirming an order queues the customer's confirmation in
+// the same transaction; reminders and the owner's daily summary are queued when they fall due. A
+// delivery loop sends what's owed, retrying with backoff. A slow or failing provider never fails an
+// order, and an email is never lost to a crash between "paid" and "sent".
+import type { Kysely } from 'kysely'
+import type { Database, OrderMessageKind } from '../database.js'
+import { fromNyInput, nyDate, shiftDay } from '../time.js'
+import type { EmailMessage, SendEmail, SendResult } from './notification.dto.js'
+import { toConfirmationEmail, toDailySummaryEmail, toReminderEmail } from './notification.mapper.js'
+import * as repo from './notification.repository.js'
+import type { DeliveryTarget, OrderForMessage } from './notification.repository.js'
+
+type Db = Kysely<Database>
+
+const BATCH_SIZE = 20
+const MAX_ATTEMPTS = 12
+const FIRST_RETRY_MS = 60_000
+const MAX_RETRY_MS = 6 * 60 * 60_000
+export const DELIVERY_INTERVAL_MS = 60_000
+// The daily summary covers the 24 hours to this time, New York, and is sent then.
+const SUMMARY_TIME = '21:00'
+const NO_ACTIVITY = 'no orders or payment attempts that day'
+const EMAIL_NOT_SET_UP = "email isn't set up"
+
+// Retry after 1 minute, then 2, 4, 8… up to 6 hours: about a day and a half in all.
+export const retryDelayMs = (attempts: number) =>
+	Math.min(FIRST_RETRY_MS * 2 ** Math.max(attempts - 1, 0), MAX_RETRY_MS)
+
+// What a newly confirmed order is owed. Call inside the transaction that confirms it.
+export const queueOrderConfirmation = (trx: Db, orderId: string, now: Date) =>
+	repo.queueMessages(trx, orderId, ['confirmation'], now)
+
+// Where each email for these orders got to
+export const messagesForOrders = (db: Db, orderIds: string[]) =>
+	repo.findMessagesForOrders(db, orderIds)
+
+// The 24 hours a day's summary covers: 9pm the evening before to 9pm that day, New York time
+export function summaryWindow(day: string) {
+	return {
+		from: fromNyInput(`${shiftDay(day, -1)}T${SUMMARY_TIME}`)!,
+		until: fromNyInput(`${day}T${SUMMARY_TIME}`)!,
+	}
+}
+
+const RENDER: Record<OrderMessageKind, (order: OrderForMessage) => EmailMessage> = {
+	confirmation: toConfirmationEmail,
+	reminder: toReminderEmail,
+}
+
+export interface DeliveryDeps {
+	db: Db
+	// Null when email isn't set up: emails are skipped, not kept waiting
+	sendEmail: SendEmail | null
+	ownerEmail: string | null // where the daily summary goes
+	now?: () => Date
+}
+
+type Outcome = 'sent' | 'retrying' | 'failed' | 'skipped'
+
+export interface DeliveryReport {
+	reminders: number // reminders queued this round
+	summaries: number // daily summaries queued this round
+	sent: number
+	retrying: number
+	failed: number
+	skipped: number
+}
+
+// Why a customer email shouldn't be sent any more, if it shouldn't
+function reasonToSkip(kind: OrderMessageKind, order: OrderForMessage | undefined, now: Date) {
+	if (!order) return 'the order no longer exists'
+	if (order.status !== 'confirmed') return `the order is ${order.status}`
+	if (kind === 'reminder' && order.pickup_start <= now) return 'pickup has already started'
+	return null
+}
+
+export function createMessageDelivery({
+	db,
+	sendEmail,
+	ownerEmail,
+	now = () => new Date(),
+}: DeliveryDeps) {
+	// Sends one email and records the outcome: sent, retry later, or give up.
+	async function send(
+		target: DeliveryTarget,
+		attempts: number,
+		label: string,
+		render: () => EmailMessage | Promise<EmailMessage>,
+		idempotencyKey: string,
+	): Promise<Outcome> {
+		if (!sendEmail) {
+			await repo.markClosed(db, target, 'skipped', EMAIL_NOT_SET_UP)
+			return 'skipped'
+		}
+		const at = now()
+		let result: SendResult
+		try {
+			result = await sendEmail(await render(), idempotencyKey)
+		} catch (err) {
+			result = { outcome: 'retry', detail: err instanceof Error ? err.message : String(err) }
+		}
+
+		if (result.outcome === 'sent') {
+			await repo.markSent(db, target, result.providerId, now())
+			return 'sent'
+		}
+		const tries = attempts + 1
+		if (result.outcome === 'rejected' || tries >= MAX_ATTEMPTS) {
+			console.error(`${label} failed after ${tries} attempt(s): ${result.detail}`)
+			await repo.markClosed(db, target, 'failed', result.detail)
+			return 'failed'
+		}
+		console.warn(`${label} not sent (attempt ${tries}), retrying: ${result.detail}`)
+		await repo.markRetry(db, target, result.detail, new Date(at.getTime() + retryDelayMs(tries)))
+		return 'retrying'
+	}
+
+	async function deliverOrderEmail(due: {
+		order_id: string
+		kind: OrderMessageKind
+		attempts: number
+	}) {
+		const target: DeliveryTarget = { table: 'order_messages', ...due }
+		const order = await repo.findOrderForMessage(db, due.order_id)
+		const skip = reasonToSkip(due.kind, order, now())
+		if (skip) {
+			await repo.markClosed(db, target, 'skipped', skip)
+			return 'skipped'
+		}
+		const label = `${due.kind} for order ${order!.short_code}`
+		return send(
+			target,
+			due.attempts,
+			label,
+			() => RENDER[due.kind](order!),
+			`${due.order_id}-${due.kind}`,
+		)
+	}
+
+	async function deliverSummary(due: { day: string; attempts: number }) {
+		const target: DeliveryTarget = { table: 'daily_summaries', day: due.day }
+		if (!ownerEmail) {
+			await repo.markClosed(db, target, 'skipped', EMAIL_NOT_SET_UP)
+			return 'skipped'
+		}
+		const render = async () => {
+			const { from, until } = summaryWindow(due.day)
+			const placed = await repo.findOrdersPlacedBetween(db, from, until)
+			const runIds = [...new Set(placed.map(o => o.run_id))]
+			const confirmedIds = placed.filter(o => o.status === 'confirmed').map(o => o.id)
+			const [lines, totals] = await Promise.all([
+				repo.findLinesOf(db, confirmedIds),
+				repo.findRunTotals(db, runIds, until),
+			])
+			return toDailySummaryEmail({ to: ownerEmail, until, placed, lines, totals })
+		}
+		return send(target, due.attempts, `summary for ${due.day}`, render, `summary-${due.day}`)
+	}
+
+	// Yesterday's and today's summaries, once their 9pm has passed: pending if anything happened,
+	// otherwise recorded as skipped so the day isn't checked again. (Yesterday too, in case the
+	// server was down at 9pm.)
+	async function queueDueSummaries() {
+		let queued = 0
+		const at = now()
+		const today = nyDate(at)
+		for (const day of [shiftDay(today, -1), today]) {
+			const { from, until } = summaryWindow(day)
+			if (at < until || (await repo.findSummary(db, day))) continue
+			const activity = await repo.findOrdersPlacedBetween(db, from, until)
+			await repo.insertSummary(db, day, at, activity.length ? null : NO_ACTIVITY)
+			if (activity.length) queued++
+		}
+		return queued
+	}
+
+	// One round: queue what's fallen due, then send everything owed.
+	async function runOnce(): Promise<DeliveryReport> {
+		const report: DeliveryReport = {
+			reminders: await repo.queueDueReminders(db, now()),
+			summaries: await queueDueSummaries(),
+			sent: 0,
+			retrying: 0,
+			failed: 0,
+			skipped: 0,
+		}
+		for (const due of await repo.findDueMessages(db, now(), BATCH_SIZE)) {
+			report[await deliverOrderEmail(due)]++
+		}
+		for (const due of await repo.findDueSummaries(db, now(), BATCH_SIZE)) {
+			report[await deliverSummary(due)]++
+		}
+		return report
+	}
+
+	// Rounds never overlap: a kick during a round runs one more round after it.
+	let running: Promise<void> | null = null
+	let again = false
+	function kick() {
+		if (running) {
+			again = true
+			return
+		}
+		running = (async () => {
+			do {
+				again = false
+				await runOnce().catch(err => console.error('email delivery failed:', err))
+			} while (again)
+			running = null
+		})()
+	}
+
+	// Every minute, and whenever an order is confirmed (kick). Returns a function that stops it.
+	function start(intervalMs = DELIVERY_INTERVAL_MS) {
+		kick()
+		const timer = setInterval(kick, intervalMs)
+		return () => clearInterval(timer)
+	}
+
+	return { runOnce, kick, start, idle: () => running ?? Promise.resolve() }
+}
+
+export type MessageDelivery = ReturnType<typeof createMessageDelivery>

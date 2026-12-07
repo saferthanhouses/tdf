@@ -6,6 +6,8 @@
 -- Replaced: subscriber email addresses become 'subscriber-<id>@example.com', and unsubscribe tokens
 -- are regenerated so a dump can't be used to unsubscribe real people. Customers' names, emails and
 -- phones on orders become placeholders from the order number, and Square payment IDs are replaced.
+-- Order messages keep their kinds, statuses and times; the providers' error text (which can quote
+-- the customer's address) is cleared.
 
 \set ON_ERROR_STOP on
 
@@ -19,6 +21,7 @@ DECLARE
 		-- sanitized below
 		'subscriber.email', 'subscriber.unsubscribe_token',
 		'orders.name', 'orders.email', 'orders.phone', 'orders.square_payment_id',
+		'order_messages.last_error', 'daily_summaries.last_error',
 		-- safe: a path on the farm site
 		'subscriber.source',
 		-- safe: business data (run and stop names, public pickup addresses) and Square catalog copies
@@ -28,6 +31,8 @@ DECLARE
 		-- safe: order identifiers (idempotency_key is a random UUID from the browser) and what was ordered
 		'orders.id', 'orders.short_code', 'orders.idempotency_key',
 		'order_lines.order_id', 'order_lines.square_variation_id', 'order_lines.item_name', 'order_lines.variation_name',
+		-- safe: which order an email is about, and Resend's ID for it
+		'order_messages.order_id', 'order_messages.provider_id', 'daily_summaries.provider_id',
 		'kysely_migration.name', 'kysely_migration.timestamp', 'kysely_migration_lock.id'
 	];
 	unreviewed text;
@@ -59,6 +64,9 @@ SET name = 'Customer ' || short_code,
 	email = 'order-' || lower(short_code) || '@example.com',
 	phone = '555-0100',
 	square_payment_id = CASE WHEN square_payment_id IS NULL THEN NULL ELSE 'sanitized-' || short_code END;
+-- A provider's error can quote the address it was sending to
+UPDATE order_messages SET last_error = NULL;
+UPDATE daily_summaries SET last_error = NULL;
 
 -- 4. Query statistics can hold text from before the scrub.
 DO $$
@@ -79,10 +87,14 @@ BEGIN
 		OR phone <> '555-0100' OR square_payment_id !~ '^sanitized-') THEN
 		RAISE EXCEPTION 'order rows were not sanitized';
 	END IF;
+	IF EXISTS (SELECT 1 FROM order_messages WHERE last_error IS NOT NULL)
+		OR EXISTS (SELECT 1 FROM daily_summaries WHERE last_error IS NOT NULL) THEN
+		RAISE EXCEPTION 'email outbox rows were not sanitized';
+	END IF;
 END $$;
 
 COMMIT;
 
 -- 6. Rewrite the tables so the old row versions (which still hold the original text) are removed
 --    from disk, not just hidden.
-VACUUM (FULL, ANALYZE) subscriber, orders;
+VACUUM (FULL, ANALYZE) subscriber, orders, order_messages, daily_summaries;

@@ -1,7 +1,7 @@
 // What the order API takes and returns: the request schema (validated in the controller) and the
 // response shapes (built by the mapper). Square and the database shapes stay out of these.
 import { z } from 'zod'
-import type { MenuPricing } from '../database.js'
+import type { MenuPricing, OrderMessageKind, OrderStatus } from '../database.js'
 
 // 10 digits, optionally with a leading 1 and any punctuation: US numbers only.
 const phone = z
@@ -102,4 +102,33 @@ export interface OrderMenu {
 		stops: MenuStop[]
 		items: MenuItem[]
 	} | null
+}
+
+// --- The admin's orders list (farm-admin, over Tailscale)
+
+export type MessageState = 'pending' | 'sent' | 'failed' | 'skipped' | 'none'
+
+export interface AdminOrder {
+	id: string
+	orderNumber: string
+	status: OrderStatus
+	placedText: string // "Thu, Dec 10, 7:34 PM"
+	name: string
+	email: string
+	phone: string
+	stopName: string
+	lines: { text: string; totalText: string }[] // "2 × Lamb leg (Bone-in)", "~$130.50"
+	estTotalText: string
+	depositText: string
+	balanceText: string
+	squarePaymentId: string | null
+	// Where each message got to; detail explains a failure or a skip
+	messages: { kind: OrderMessageKind; state: MessageState; detail: string | null }[]
+}
+
+export interface RunOrders {
+	confirmed: AdminOrder[] // grouped by stop, in route order
+	// Attempts whose payment failed or never got an answer: for "my payment didn't work" questions
+	unpaid: AdminOrder[]
+	totals: { orders: number; items: number; depositsText: string; estTotalText: string }
 }
