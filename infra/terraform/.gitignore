@@ -4,3 +4,6 @@
 *.tfplan
 terraform.tfvars
 out/
+secrets.env.age.new
+# The encrypted secrets file holds tokens: keep it off GitHub even though it is encrypted
+secrets.env.age

@@ -1,3 +1,6 @@
+/** @jsxRuntime automatic @jsxImportSource hono/jsx */
+// Hono JSX, set here as well as in tsconfig: tsx reads the tsconfig in the working directory, so
+// in the container (run from /app) the tsconfig setting alone is missed.
 // Admin pages: plain server-rendered HTML forms, no client JavaScript. Reachable only over Tailscale.
 import type { Child } from 'hono/jsx'
 import type { Selectable } from 'kysely'

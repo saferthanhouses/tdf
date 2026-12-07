@@ -1,3 +1,6 @@
+/** @jsxRuntime automatic @jsxImportSource hono/jsx */
+// Hono JSX, set here as well as in tsconfig: tsx reads the tsconfig in the working directory, so
+// in the container (run from /app) the tsconfig setting alone is missed.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Kysely } from 'kysely'
