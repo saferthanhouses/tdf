@@ -184,6 +184,13 @@ run_url=$(admin_post /runs 'name=E2E+run&order_deadline=2099-01-10T20:00&deposit
 run_path=$(sed -E 's#^https?://[^/]+##; s#\?.*##' <<<"$run_url")
 [[ $(admin_post "$run_path/stops" 'name=Bushwick&address=Maria+Hernandez+Park&pickup_start=2099-01-12T10:00&pickup_end=2099-01-12T12:00') == *"notice=Stop"* ]] &&
 	pass "adds a stop" || fail "add stop failed"
+# The pages render in the container (JSX compiled for Hono, whatever the working directory)
+runs_page=$(curl -s -w '\n%{http_code}' "$ADMIN/runs")
+[[ $runs_page == *"<h1>Delivery runs</h1>"*"E2E run"* && $runs_page == *$'\n200' ]] && pass "renders the runs page" ||
+	fail "runs page: ${runs_page: -300}"
+run_page=$(curl -s -w '\n%{http_code}' "$ADMIN$run_path")
+[[ $run_page == *"Bushwick"*"Maria Hernandez Park"* && $run_page == *$'\n200' ]] && pass "renders the run page with its stop" ||
+	fail "run page: ${run_page: -300}"
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$ADMIN/runs" -H 'origin: https://evil.example' --data 'name=x')
 [[ $code == 403 ]] && pass "refuses a form posted from another site" || fail "cross-site post returned $code"
 [[ $(curl -s "$ADMIN$run_path/menu" -o /dev/null -w '%{redirect_url}') == *"Square+isn"* ]] &&
