@@ -1,4 +1,4 @@
-// Online pre-orders: the shapes farm-api returns (apps/farm-api/src/ordering), and fetching the menu
+// Online pre-orders: the shapes farm-api returns (apps/farm-api/src/orders), and fetching the menu
 // at request time. FARM_API_URL is farm-api as the server sees it (http://farm-api:3002 on the
 // Droplet; localhost in dev). The browser posts orders to /api on this same domain.
 
