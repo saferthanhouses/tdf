@@ -171,6 +171,13 @@ variable "farm_notifications" {
     )
     error_message = "farm_notifications: set resend_api_key, email_from and owner_email together, or none of them."
   }
+  validation {
+    # They're single-quoted in the env file, which bash sources
+    condition = var.farm_notifications == null ? true : alltrue([
+      for v in values(var.farm_notifications) : !can(regex("['\\n\\r]", v))
+    ])
+    error_message = "farm_notifications values can't contain a single quote or a line break."
+  }
 }
 
 variable "db_mem_limit" {
