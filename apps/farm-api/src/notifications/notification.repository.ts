@@ -145,3 +145,15 @@ export async function findOrderForMessage(db: Db, orderId: string) {
 }
 
 export type OrderForMessage = NonNullable<Awaited<ReturnType<typeof findOrderForMessage>>>
+
+// Where each message for these orders got to (for the admin's orders list)
+export async function findMessagesForOrders(db: Db, orderIds: string[]) {
+	if (!orderIds.length) return []
+	return db
+		.selectFrom('order_messages')
+		.select(['order_id', 'kind', 'status', 'attempts', 'last_error', 'sent_at'])
+		.where('order_id', 'in', orderIds)
+		.execute()
+}
+
+export type OrderMessageRow = Awaited<ReturnType<typeof findMessagesForOrders>>[number]

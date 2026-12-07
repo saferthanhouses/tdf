@@ -13,7 +13,9 @@ import { buildSnapshot, SNAPSHOT_TYPES } from '../menu/snapshot.js'
 import { addStop, createRun, deleteStop, getRun, listRuns, moveStop, openRun, RunError, updateRun, updateStop } from '../runs.js'
 import { squareClient, SquareError } from '../square/client.js'
 import { fromNyInput } from '../time.js'
+import { listRunOrders } from '../orders/order.service.js'
 import type { SquareSettings } from './config.js'
+import { OrdersPage } from './orders.view.js'
 import { Layout, MenuPreviewPage, MessagePage, RunPage, RunsPage, StopEditPage } from './views.js'
 
 export interface AdminDeps {
@@ -162,6 +164,12 @@ export function createAdminApp({ db, square, defaultDepositCents, listCatalog, n
 		const stop = run?.stops.find(s => s.id === stopId(c))
 		if (!run || !stop) return page(c, 'Not found', <MessagePage heading="No such stop" message="" back="/runs" />, 404)
 		return page(c, 'Edit stop', <StopEditPage run={run} stop={stop} />)
+	})
+
+	app.get('/runs/:runId/orders', async c => {
+		const run = await getRun(db, runId(c))
+		if (!run) return page(c, 'Not found', <MessagePage heading="No such run" message="" back="/runs" />, 404)
+		return page(c, `Orders · ${run.name}`, <OrdersPage run={run} orders={await listRunOrders(db, run.id)} />)
 	})
 
 	// Preview: what opening (or refreshing) would put on the menu, and what was left out and why.

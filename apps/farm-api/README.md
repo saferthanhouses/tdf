@@ -16,6 +16,7 @@ The admin has no login: Tailscale is the access control. The `farm-admin` contai
 - **Runs:** create a draft run (name, order deadline, deposit), then add and order its stops (name, address, pickup window). Times are entered and shown in New York time. Only drafts can be edited.
 - **Open ordering:** pulls the catalog from Square and previews the menu. It also lists the variations marked "Available to order online" that were left out, and why (no average weight for a per-lb item, not at the Online orders location, variable pricing…). Confirming writes the menu into the run and opens it. If Square changed since the preview, it shows you the preview again.
 - **Refresh the menu:** the same, for an open run with no orders yet. From the first order the menu is frozen.
+- **Orders:** each open run's confirmed orders, by stop in route order: order number, when it was placed, the customer's name, phone and email (as links), what they ordered, the estimated total, deposit and balance, and whether each message went out (a failed one says why). Totals at the top. Payments that didn't go through are listed separately, for "my payment didn't work" questions. Prints without the messages column.
 
 ## Customer ordering
 

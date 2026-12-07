@@ -4,8 +4,21 @@
 import type { Selectable } from 'kysely'
 import type { DeliveryRunTable, MenuPricing, RunMenuItemTable, StopTable } from '../database.js'
 import { formatNy, formatWindow } from '../time.js'
-import type { MenuItem, OrderInput, OrderMenu, PlacedOrder } from './order.dto.js'
-import type { OrderWithLines } from './order.repository.js'
+import type { OrderMessageKind } from '../database.js'
+import type { OrderMessageRow } from '../notifications/notification.repository.js'
+import type {
+	AdminOrder,
+	MenuItem,
+	OrderInput,
+	OrderMenu,
+	PlacedOrder,
+	RunOrders,
+} from './order.dto.js'
+import type { OrderWithLines, RunOrderLineRow, RunOrderRow } from './order.repository.js'
+
+// The messages each order is owed, in the order they're sent
+const MESSAGE_KINDS: OrderMessageKind[] = ['confirmation', 'owner_alert', 'reminder']
+const DEFAULT_VARIATION = 'Regular'
 
 type MenuRow = Selectable<RunMenuItemTable>
 
@@ -99,6 +112,66 @@ export function toPlacedOrder({ order, lines }: OrderWithLines): PlacedOrder {
 		estTotalCents: order.est_total_cents,
 		depositCents: order.deposit_cents,
 		balanceCents: Math.max(order.est_total_cents - order.deposit_cents, 0),
+	}
+}
+
+// --- The admin's orders list
+
+const estimate = (cents: number, byWeight: boolean) => `${byWeight ? '~' : ''}${dollars(cents)}`
+
+function toAdminOrder(
+	order: RunOrderRow,
+	lines: RunOrderLineRow[],
+	messages: OrderMessageRow[],
+): AdminOrder {
+	const byWeight = lines.some(l => l.pricing === 'per_lb')
+	return {
+		id: order.id,
+		orderNumber: order.short_code,
+		status: order.status,
+		placedText: formatNy(order.created_at),
+		name: order.name,
+		email: order.email,
+		phone: order.phone,
+		stopName: order.stop_name,
+		lines: lines.map(l => ({
+			text: `${l.qty} × ${l.item_name}${l.variation_name === DEFAULT_VARIATION ? '' : ` (${l.variation_name})`}`,
+			totalText: estimate(l.est_price_cents * l.qty, l.pricing === 'per_lb'),
+		})),
+		estTotalText: estimate(order.est_total_cents, byWeight),
+		depositText: dollars(order.deposit_cents),
+		balanceText: estimate(Math.max(order.est_total_cents - order.deposit_cents, 0), byWeight),
+		squarePaymentId: order.square_payment_id,
+		messages: MESSAGE_KINDS.map(kind => {
+			const m = messages.find(x => x.kind === kind)
+			return { kind, state: m?.status ?? 'none', detail: m?.last_error ?? null }
+		}),
+	}
+}
+
+export function toRunOrders(
+	orders: RunOrderRow[],
+	lines: RunOrderLineRow[],
+	messages: OrderMessageRow[],
+): RunOrders {
+	const admin = orders.map(o =>
+		toAdminOrder(
+			o,
+			lines.filter(l => l.order_id === o.id),
+			messages.filter(m => m.order_id === o.id),
+		),
+	)
+	const confirmed = orders.filter(o => o.status === 'confirmed')
+	const confirmedIds = new Set(confirmed.map(o => o.id))
+	return {
+		confirmed: admin.filter(o => o.status === 'confirmed'),
+		unpaid: admin.filter(o => o.status === 'failed' || o.status === 'pending'),
+		totals: {
+			orders: confirmed.length,
+			items: lines.filter(l => confirmedIds.has(l.order_id)).reduce((sum, l) => sum + l.qty, 0),
+			depositsText: dollars(confirmed.reduce((sum, o) => sum + o.deposit_cents, 0)),
+			estTotalText: dollars(confirmed.reduce((sum, o) => sum + o.est_total_cents, 0)),
+		},
 	}
 }
 

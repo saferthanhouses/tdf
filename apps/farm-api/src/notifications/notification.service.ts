@@ -30,6 +30,10 @@ export const retryDelayMs = (attempts: number) =>
 export const queueOrderConfirmation = (trx: Db, orderId: string, now: Date) =>
 	repo.queueMessages(trx, orderId, ['confirmation', 'owner_alert'], now)
 
+// Where each message for these orders got to
+export const messagesForOrders = (db: Db, orderIds: string[]) =>
+	repo.findMessagesForOrders(db, orderIds)
+
 type Rendered =
 	{ channel: 'email'; message: EmailMessage } | { channel: 'push'; message: PushMessage }
 

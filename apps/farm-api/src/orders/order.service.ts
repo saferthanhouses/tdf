@@ -5,9 +5,15 @@
 import { randomInt } from 'node:crypto'
 import type { Kysely } from 'kysely'
 import type { Database } from '../database.js'
-import { queueOrderConfirmation } from '../notifications/notification.service.js'
-import type { OrderInput, OrderMenu, PlacedOrder } from './order.dto.js'
-import { dollars, toOrderLineRows, toOrderMenu, toPlacedOrder } from './order.mapper.js'
+import { messagesForOrders, queueOrderConfirmation } from '../notifications/notification.service.js'
+import type { OrderInput, OrderMenu, PlacedOrder, RunOrders } from './order.dto.js'
+import {
+	dollars,
+	toOrderLineRows,
+	toOrderMenu,
+	toPlacedOrder,
+	toRunOrders,
+} from './order.mapper.js'
 import * as repo from './order.repository.js'
 import type { Charge } from './payments.js'
 import type { SoldOutCheck } from './sold-out.js'
@@ -49,6 +55,18 @@ export async function currentMenu(db: Db, now: Date): Promise<OrderMenu> {
 	if (!run) return { run: null }
 	const [stops, rows] = await Promise.all([repo.findStops(db, run.id), repo.findMenu(db, run.id)])
 	return toOrderMenu(run, stops, rows)
+}
+
+// A run's orders for the admin: confirmed ones by stop, payments that didn't go through, totals,
+// and where each order's messages got to.
+export async function listRunOrders(db: Db, runId: number): Promise<RunOrders> {
+	const orders = await repo.findRunOrders(db, runId)
+	const ids = orders.map(o => o.id)
+	const [lines, messages] = await Promise.all([
+		repo.findLinesForOrders(db, runId, ids),
+		messagesForOrders(db, ids),
+	])
+	return toRunOrders(orders, lines, messages)
 }
 
 export interface PlaceDeps {
