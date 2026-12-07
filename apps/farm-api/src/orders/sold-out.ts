@@ -24,9 +24,15 @@ const variation = z.object({
 
 export type SoldOutCheck = (variationIds: string[]) => Promise<Set<string>>
 
-export function squareSoldOutCheck(square: Pick<SquareClient, 'batchRetrieve'>, locationId: string, now = () => new Date()): SoldOutCheck {
+export function squareSoldOutCheck(
+	square: Pick<SquareClient, 'batchRetrieve'>,
+	locationId: string,
+	now = () => new Date(),
+): SoldOutCheck {
 	return async variationIds => {
-		const found = new Map((await square.batchRetrieve(variationIds)).map(o => variation.parse(o)).map(v => [v.id, v]))
+		const found = new Map(
+			(await square.batchRetrieve(variationIds)).map(o => variation.parse(o)).map(v => [v.id, v]),
+		)
 		const soldOut = new Set<string>()
 		for (const id of variationIds) {
 			const v = found.get(id)
@@ -35,7 +41,9 @@ export function squareSoldOutCheck(square: Pick<SquareClient, 'batchRetrieve'>, 
 				soldOut.add(id)
 				continue
 			}
-			const override = v.item_variation_data?.location_overrides?.find(lo => lo.location_id === locationId)
+			const override = v.item_variation_data?.location_overrides?.find(
+				lo => lo.location_id === locationId,
+			)
 			const until = override?.sold_out_valid_until
 			if (override?.sold_out && !(until && new Date(until) <= now())) soldOut.add(id)
 		}

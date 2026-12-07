@@ -4,7 +4,7 @@ The farm website's backend. It owns the `farm` Postgres database and runs as two
 
 | Process | Entry | Reachable from | What it does |
 |---|---|---|---|
-| **farm-api** | `index.ts`, port 3002 | the internet, as `<farm site>/api/*` through Caddy | email signups and unsubscribes; customer ordering (`src/ordering`) |
+| **farm-api** | `index.ts`, port 3002 | the internet, as `<farm site>/api/*` through Caddy | email signups and unsubscribes; customer ordering (`src/orders`: controller → service → repository, with DTOs and a mapper) |
 | **farm-admin** | `admin.ts`, port 3003 | **your tailnet only**: `https://farm-admin.<tailnet>.ts.net` | delivery runs, stops, opening ordering |
 
 Online ordering follows `online-ordering-menu-spec.md` (repo root).
