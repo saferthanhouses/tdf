@@ -116,7 +116,7 @@ export function runRoutes({ db, square, defaultDepositCents, listCatalog, now }:
 
 	routes.post(
 		'/runs/:runId',
-		change((c, f) => updateRun(db, runId(c), parse(runForm, f)), 'Run saved.'),
+		change((c, f) => updateRun(db, runId(c), parse(runForm, f), now()), 'Run saved.'),
 	)
 	routes.post(
 		'/runs/:runId/stops',

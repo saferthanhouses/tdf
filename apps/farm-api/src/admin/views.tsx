@@ -65,7 +65,12 @@ export function Layout(props: {
 	)
 }
 
-function RunFields(props: { run?: Run; defaultDepositCents?: number }) {
+const DEPOSIT_HINT = 'charged when ordering; also the order minimum'
+const DEPOSIT_LOCKED = "can't change: customers have paid it"
+
+// depositLocked: once a run has orders, its deposit stays (customers paid it)
+function RunFields(props: { run?: Run; defaultDepositCents?: number; depositLocked?: boolean }) {
+	const depositNote = props.depositLocked ? DEPOSIT_LOCKED : DEPOSIT_HINT
 	return (
 		<>
 			<label>
@@ -98,8 +103,9 @@ function RunFields(props: { run?: Run; defaultDepositCents?: number }) {
 					min="0.01"
 					step="0.01"
 					value={dollarsInput(props.run?.deposit_cents ?? props.defaultDepositCents)}
+					readonly={props.depositLocked}
 				/>{' '}
-				<span class="muted">charged when ordering; also the order minimum</span>
+				<span class="muted">{depositNote}</span>
 			</label>
 		</>
 	)
@@ -253,11 +259,60 @@ function MenuTable(props: {
 	)
 }
 
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+const LIVE_CHANGES =
+	'Ordering is open: changes show on the order page straight away. Customers who have already ' +
+	"ordered aren't told; their reminder the day before pickup has the current details."
+
+type RunStop = RunDetail['stops'][number]
+
+function StopActions(props: { run: RunDetail; stop: RunStop; index: number }) {
+	const { run, stop, index } = props
+	const base = `/runs/${run.id}`
+	const { stops: canChangeStops, stopDetails } = run.editable
+	const deletable = canChangeStops && stop.orderCount === 0
+	return (
+		<>
+			{canChangeStops && (
+				<>
+					<form class="inline" method="post" action={`${base}/stops/${stop.id}/move`}>
+						<input type="hidden" name="direction" value="up" />
+						<button class="quiet" type="submit" disabled={index === 0} title="Move up">
+							↑
+						</button>
+					</form>{' '}
+					<form class="inline" method="post" action={`${base}/stops/${stop.id}/move`}>
+						<input type="hidden" name="direction" value="down" />
+						<button
+							class="quiet"
+							type="submit"
+							disabled={index === run.stops.length - 1}
+							title="Move down"
+						>
+							↓
+						</button>
+					</form>{' '}
+				</>
+			)}
+			{stopDetails && <a href={`${base}/stops/${stop.id}/edit`}>Edit</a>}{' '}
+			{deletable && (
+				<form class="inline" method="post" action={`${base}/stops/${stop.id}/delete`}>
+					<button class="quiet" type="submit">
+						Delete
+					</button>
+				</form>
+			)}
+		</>
+	)
+}
+
 export function RunPage(props: { run: RunDetail }) {
 	const { run } = props
-	const { stops, menu, orderCount } = run
+	const { stops, menu, orderCount, editable } = run
 	const draft = run.status === 'draft'
+	const open = run.status === 'open'
 	const base = `/runs/${run.id}`
+	const actions = editable.stops || editable.stopDetails
 	return (
 		<>
 			<p class="muted">
@@ -278,12 +333,13 @@ export function RunPage(props: { run: RunDetail }) {
 					</a>
 				</p>
 			)}
+			{open && <p class="muted">{LIVE_CHANGES}</p>}
 
-			{draft && (
+			{editable.run && (
 				<details>
 					<summary>Edit run</summary>
 					<form method="post" action={base}>
-						<RunFields run={run} />
+						<RunFields run={run} depositLocked={!editable.deposit} />
 						<button type="submit">Save</button>
 					</form>
 				</details>
@@ -297,7 +353,8 @@ export function RunPage(props: { run: RunDetail }) {
 							<th>Stop</th>
 							<th>Address</th>
 							<th>Pickup</th>
-							{draft && <th></th>}
+							{!draft && <th>Orders</th>}
+							{actions && <th></th>}
 						</tr>
 					</thead>
 					<tbody>
@@ -306,31 +363,10 @@ export function RunPage(props: { run: RunDetail }) {
 								<td>{s.name}</td>
 								<td>{s.address}</td>
 								<td>{formatWindow(s.pickup_start, s.pickup_end)}</td>
-								{draft && (
+								{!draft && <td>{s.orderCount}</td>}
+								{actions && (
 									<td>
-										<form class="inline" method="post" action={`${base}/stops/${s.id}/move`}>
-											<input type="hidden" name="direction" value="up" />
-											<button class="quiet" type="submit" disabled={i === 0} title="Move up">
-												↑
-											</button>
-										</form>{' '}
-										<form class="inline" method="post" action={`${base}/stops/${s.id}/move`}>
-											<input type="hidden" name="direction" value="down" />
-											<button
-												class="quiet"
-												type="submit"
-												disabled={i === stops.length - 1}
-												title="Move down"
-											>
-												↓
-											</button>
-										</form>{' '}
-										<a href={`${base}/stops/${s.id}/edit`}>Edit</a>{' '}
-										<form class="inline" method="post" action={`${base}/stops/${s.id}/delete`}>
-											<button class="quiet" type="submit">
-												Delete
-											</button>
-										</form>
+										<StopActions run={run} stop={s} index={i} />
 									</td>
 								)}
 							</tr>
@@ -340,7 +376,7 @@ export function RunPage(props: { run: RunDetail }) {
 			) : (
 				<p class="muted">No stops yet.</p>
 			)}
-			{draft && (
+			{editable.stops && (
 				<details open={!stops.length}>
 					<summary>Add a stop</summary>
 					<form method="post" action={`${base}/stops`}>
@@ -358,7 +394,7 @@ export function RunPage(props: { run: RunDetail }) {
 					</a>
 				</p>
 			)}
-			{run.status === 'open' && (
+			{open && (
 				<p>
 					{orderCount === 0 ? (
 						<a class="button" href={`${base}/menu`}>
@@ -366,8 +402,7 @@ export function RunPage(props: { run: RunDetail }) {
 						</a>
 					) : (
 						<span class="muted">
-							Frozen: this run has {orderCount} order{orderCount === 1 ? '' : 's'}. Only sold-out
-							status changes now.
+							Frozen: this run has {plural(orderCount, 'order')}. Only sold-out status changes now.
 						</span>
 					)}
 				</p>
@@ -377,16 +412,24 @@ export function RunPage(props: { run: RunDetail }) {
 	)
 }
 
-export function StopEditPage(props: { run: Run; stop: Stop }) {
-	const base = `/runs/${props.run.id}`
+export function StopEditPage(props: { run: RunDetail; stop: RunStop }) {
+	const { run, stop } = props
+	const base = `/runs/${run.id}`
 	return (
 		<>
 			<p class="muted">
-				<a href="/runs">Runs</a> / <a href={base}>{props.run.name}</a> /
+				<a href="/runs">Runs</a> / <a href={base}>{run.name}</a> /
 			</p>
 			<h1>Edit stop</h1>
-			<form method="post" action={`${base}/stops/${props.stop.id}`}>
-				<StopFields stop={props.stop} />
+			{stop.orderCount > 0 && (
+				<p class="notice">
+					{plural(stop.orderCount, 'order')} for this stop. Those customers aren't told about a
+					change; their reminder the day before pickup has the current details. For a big change,
+					email them from the Orders page.
+				</p>
+			)}
+			<form method="post" action={`${base}/stops/${stop.id}`}>
+				<StopFields stop={stop} />
 				<button type="submit">Save</button> <a href={base}>Cancel</a>
 			</form>
 		</>

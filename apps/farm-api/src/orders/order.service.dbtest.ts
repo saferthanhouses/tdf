@@ -50,11 +50,13 @@ beforeEach(async () => {
 
 async function openRunWith(deadline: Date, rows = MENU, name = 'Run') {
 	const runId = await createRun(db(), { name, orderDeadline: deadline, depositCents: 2500 })
+	// Pickup two days after ordering closes (Dec 12, 10am New York for a Dec 10 deadline)
+	const pickupDay = deadline.getUTCDate() + 2
 	const stopId = await addStop(db(), runId, {
 		name: 'Bushwick',
 		address: 'Maria Hernandez Park',
-		pickupStart: day(12, 15),
-		pickupEnd: day(12, 17),
+		pickupStart: day(pickupDay, 15),
+		pickupEnd: day(pickupDay, 17),
 	})
 	await openRun(db(), runId, rows, now)
 	return { runId, stopId }

@@ -106,3 +106,14 @@ export async function replaceMenu(db: Db, runId: number, rows: Insertable<RunMen
 	await db.deleteFrom('run_menu_items').where('run_id', '=', runId).execute()
 	await db.insertInto('run_menu_items').values(rows).execute()
 }
+
+// Orders (any status) per stop of the run: stop id -> count
+export async function countOrdersByStop(db: Db, runId: number) {
+	const rows = await db
+		.selectFrom('orders')
+		.select(['stop_id', count])
+		.where('run_id', '=', runId)
+		.groupBy('stop_id')
+		.execute()
+	return new Map(rows.map(r => [r.stop_id, r.n]))
+}

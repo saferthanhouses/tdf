@@ -201,19 +201,88 @@ test('an open run can be refreshed until its first order, then the menu is froze
 	)
 })
 
-test('only draft runs and their stops can be edited', async () => {
+test('an open run: its name, deadline and stops can change; the deposit until the first order', async () => {
 	const runId = await draftWithStop()
 	await openRun(db(), runId, [row('V1')], now)
 	const stopId = (await getRun(db(), runId))!.stops[0]!.id
-	await assert.rejects(
-		updateRun(db(), runId, { name: 'X', orderDeadline: deadline, depositCents: 100 }),
-		/only draft runs/,
+	const later = new Date('2026-12-11T03:00:00Z')
+
+	await updateRun(db(), runId, { name: 'Renamed', orderDeadline: later, depositCents: 3000 }, now)
+	await updateStop(db(), runId, stopId, { name: 'Bushwick', address: '2 Main St', ...window(13) })
+	const added = await addStop(db(), runId, { name: 'Astoria', address: '3 Main St', ...window(14) })
+	await moveStop(db(), runId, added, 'up')
+	let run = (await getRun(db(), runId))!
+	assert.deepEqual(
+		[run.name, run.order_deadline.toISOString(), run.deposit_cents],
+		['Renamed', later.toISOString(), 3000],
 	)
-	await assert.rejects(
-		addStop(db(), runId, { name: 'X', address: 'Y', ...window(12) }),
-		/only draft runs/,
+	assert.deepEqual(
+		run.stops.map(s => [s.name, s.address]),
+		[
+			['Astoria', '3 Main St'],
+			['Bushwick', '2 Main St'],
+		],
 	)
-	await assert.rejects(deleteStop(db(), runId, stopId), /only draft runs/)
+	assert.equal(run.status, 'open')
+
+	// With an order: the deposit stays, and its stop can't be deleted; other changes still go
+	await addOrder(runId)
+	run = (await getRun(db(), runId))!
+	const ordered = run.stops.find(s => s.orderCount === 1)!
+	assert.deepEqual(run.editable, { run: true, deposit: false, stops: true, stopDetails: true })
+	await assert.rejects(
+		updateRun(db(), runId, { name: 'Renamed', orderDeadline: later, depositCents: 2500 }, now),
+		/deposit can't change/,
+	)
+	await updateRun(db(), runId, { name: 'Again', orderDeadline: later, depositCents: 3000 }, now)
+	await assert.rejects(deleteStop(db(), runId, ordered.id), /Astoria has orders/)
+	await deleteStop(db(), runId, run.stops.find(s => s.id !== ordered.id)!.id)
+	assert.equal((await getRun(db(), runId))!.stops.length, 1)
+})
+
+test("an open run's deadline stays in the future", async () => {
+	const runId = await draftWithStop()
+	await openRun(db(), runId, [row('V1')], now)
+	const input = { name: 'Run', orderDeadline: now, depositCents: 2500 }
+	await assert.rejects(updateRun(db(), runId, input, now), /must be in the future/)
+})
+
+test('ordering closes before any pickup starts', async () => {
+	const runId = await draftWithStop() // deadline Dec 10, pickup Dec 12
+	const afterPickup = new Date('2026-12-12T16:00:00Z')
+	await assert.rejects(
+		updateRun(db(), runId, { name: 'Run', orderDeadline: afterPickup, depositCents: 2500 }, now),
+		/Pickup at Brooklyn would start before the order deadline/,
+	)
+	const tooEarly = {
+		name: 'Early',
+		address: '1 A St',
+		pickupStart: new Date('2026-12-09T15:00:00Z'),
+		pickupEnd: new Date('2026-12-09T17:00:00Z'),
+	}
+	await assert.rejects(addStop(db(), runId, tooEarly), /Pickup at Early/)
+	const stopId = (await getRun(db(), runId))!.stops[0]!.id
+	await assert.rejects(updateStop(db(), runId, stopId, tooEarly), /Pickup at Early/)
+})
+
+test('a closed run: only stop details can change; a done run: nothing', async () => {
+	const runId = await draftWithStop()
+	const stopId = (await getRun(db(), runId))!.stops[0]!.id
+	const setStatus = (status: 'closed' | 'done') =>
+		db().updateTable('delivery_runs').set({ status }).where('id', '=', runId).execute()
+
+	await setStatus('closed')
+	await updateStop(db(), runId, stopId, { name: 'Moved', address: '9 Side St', ...window(12) })
+	assert.equal((await getRun(db(), runId))!.stops[0]!.address, '9 Side St')
+	const input = { name: 'X', orderDeadline: deadline, depositCents: 2500 }
+	await assert.rejects(updateRun(db(), runId, input, now), /closed: its details can't change/)
+	const stop = { name: 'X', address: 'Y', ...window(12) }
+	await assert.rejects(addStop(db(), runId, stop), /closed: its stops can't change/)
+	await assert.rejects(deleteStop(db(), runId, stopId), /closed/)
+	await assert.rejects(moveStop(db(), runId, stopId, 'up'), /closed/)
+
+	await setStatus('done')
+	await assert.rejects(updateStop(db(), runId, stopId, stop), /done: its stops can't change/)
 })
 
 test('closed or done runs never change menu', async () => {
