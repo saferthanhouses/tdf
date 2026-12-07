@@ -56,8 +56,18 @@ const dateTimeFormat = new Intl.DateTimeFormat('en-US', {
 })
 const timeFormat = new Intl.DateTimeFormat('en-US', { timeZone: TIME_ZONE, hour: 'numeric', minute: '2-digit' })
 
+const dateFormat = new Intl.DateTimeFormat('en-US', {
+	timeZone: TIME_ZONE,
+	weekday: 'short',
+	month: 'short',
+	day: 'numeric',
+})
+
 // "Thu, Jan 8, 8:00 PM"
 export const formatNy = (date: Date) => dateTimeFormat.format(date)
+
+// "Thu, Jan 8"
+export const formatNyDate = (date: Date) => dateFormat.format(date)
 
 // "Sat, Jan 10, 10:00 AM – 12:00 PM" (both ends on the same day), else both in full.
 export function formatWindow(start: Date, end: Date) {

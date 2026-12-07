@@ -5,6 +5,7 @@
 import { randomInt } from 'node:crypto'
 import type { Kysely } from 'kysely'
 import type { Database } from '../database.js'
+import { queueOrderConfirmation } from '../notifications/notification.service.js'
 import type { OrderInput, OrderMenu, PlacedOrder } from './order.dto.js'
 import { dollars, toOrderLineRows, toOrderMenu, toPlacedOrder } from './order.mapper.js'
 import * as repo from './order.repository.js'
@@ -53,6 +54,9 @@ export async function currentMenu(db: Db, now: Date): Promise<OrderMenu> {
 export interface PlaceDeps {
 	checkSoldOut: SoldOutCheck
 	charge: Charge
+	// After an order is confirmed and its messages queued: send them now rather than at the next
+	// delivery round
+	onConfirmed?: () => void
 	now?: Date
 	orderNumber?: () => string
 }
@@ -67,12 +71,18 @@ export async function placeOrder(db: Db, input: OrderInput, deps: PlaceDeps): Pr
 	// Pending: the first attempt got no answer from Square. Charging again with the same order is
 	// safe: the order ID is the payment's idempotency key.
 	const orderId = existing?.id ?? (await createPendingOrder(db, input, deps))
-	return settle(db, orderId, input.cardToken, deps.charge)
+	return settle(db, orderId, input.cardToken, deps)
 }
 
-// Charges the deposit for a pending order, then marks it confirmed, or failed if the card was
-// declined. With no answer from Square it stays pending, for the customer to retry.
-async function settle(db: Db, orderId: string, cardToken: string, charge: Charge) {
+// Charges the deposit for a pending order, then marks it confirmed (queuing the confirmation
+// email and the owner's alert in the same transaction), or failed if the card was declined. With
+// no answer from Square it stays pending, for the customer to retry.
+async function settle(
+	db: Db,
+	orderId: string,
+	cardToken: string,
+	{ charge, onConfirmed, now = new Date() }: PlaceDeps,
+) {
 	const order = await repo.findOrderForCharge(db, orderId)
 	if (order.status === 'confirmed') return summary(db, orderId)
 
@@ -84,7 +94,11 @@ async function settle(db: Db, orderId: string, cardToken: string, charge: Charge
 		email: order.email,
 	})
 	if (result.outcome === 'paid') {
-		await repo.markConfirmed(db, orderId, result.paymentId)
+		await db.transaction().execute(async trx => {
+			await repo.markConfirmed(trx, orderId, result.paymentId)
+			await queueOrderConfirmation(trx, orderId, now)
+		})
+		onConfirmed?.()
 		return summary(db, orderId)
 	}
 	if (result.outcome === 'declined') {

@@ -24,6 +24,7 @@ resource "local_sensitive_file" "platform_env" {
     acme_email         = var.acme_email
     square             = var.farm_square
     online_ordering    = var.farm_online_ordering
+    notifications      = var.farm_notifications
   })
 }
 

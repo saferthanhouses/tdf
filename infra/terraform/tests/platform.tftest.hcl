@@ -294,6 +294,57 @@ run "rejects_unknown_square_environment" {
   expect_failures = [var.farm_square]
 }
 
+run "farm_notifications_unset" {
+  command = plan
+  assert {
+    condition = alltrue([
+      for line in ["\nRESEND_API_KEY=\n", "\nEMAIL_FROM=\n", "\nOWNER_EMAIL=\n", "\nNTFY_URL=\n", "\nNTFY_TOKEN=\n"] :
+      strcontains(local_sensitive_file.platform_env.content, line)
+    ])
+    error_message = "Without farm_notifications, the message settings must be present but empty (messages are skipped)."
+  }
+}
+
+run "farm_notifications_set" {
+  command = plan
+  variables {
+    farm_notifications = {
+      resend_api_key = "re_test"
+      email_from     = "Thistledown Farm <orders@thistledown.test>"
+      owner_email    = "joe@thistledown.test"
+      ntfy_url       = "https://ntfy.sh/thistledown-test-topic"
+    }
+  }
+  assert {
+    condition = alltrue([
+      for line in ["\nRESEND_API_KEY=re_test\n", "\nEMAIL_FROM=Thistledown Farm <orders@thistledown.test>\n",
+      "\nOWNER_EMAIL=joe@thistledown.test\n", "\nNTFY_URL=https://ntfy.sh/thistledown-test-topic\n", "\nNTFY_TOKEN=\n"] :
+      strcontains(local_sensitive_file.platform_env.content, line)
+    ])
+    error_message = "farm_notifications must reach the env file farm-api reads."
+  }
+}
+
+run "rejects_partial_email_settings" {
+  command = plan
+  variables {
+    farm_notifications = {
+      resend_api_key = "re_test"
+    }
+  }
+  expect_failures = [var.farm_notifications]
+}
+
+run "rejects_ntfy_server_without_topic" {
+  command = plan
+  variables {
+    farm_notifications = {
+      ntfy_url = "https://ntfy.sh/"
+    }
+  }
+  expect_failures = [var.farm_notifications]
+}
+
 run "same_region_rejected" {
   command = plan
   variables {

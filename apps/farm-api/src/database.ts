@@ -89,6 +89,21 @@ export interface OrderLineTable {
 	est_price_cents: number
 }
 
+export type OrderMessageKind = 'confirmation' | 'reminder' | 'owner_alert'
+export type OrderMessageStatus = 'pending' | 'sent' | 'failed' | 'skipped'
+
+export interface OrderMessageTable {
+	order_id: string
+	kind: OrderMessageKind
+	status: ColumnType<OrderMessageStatus, OrderMessageStatus | undefined, OrderMessageStatus>
+	attempts: ColumnType<number, number | undefined, number>
+	next_attempt_at: ColumnType<Date, Date | undefined, Date>
+	last_error: string | null
+	provider_id: string | null
+	created_at: ColumnType<Date, never, never>
+	sent_at: Date | null
+}
+
 export interface Database {
 	subscriber: SubscriberTable
 	delivery_runs: DeliveryRunTable
@@ -96,6 +111,7 @@ export interface Database {
 	run_menu_items: RunMenuItemTable
 	orders: OrderTable
 	order_lines: OrderLineTable
+	order_messages: OrderMessageTable
 }
 
 export function createDb(config: pg.PoolConfig) {

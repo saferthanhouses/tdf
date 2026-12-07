@@ -168,6 +168,12 @@ services:
       SQUARE_ENV: ${SQUARE_ENV:-production}
       SQUARE_ONLINE_LOCATION_ID: ${SQUARE_ONLINE_LOCATION_ID:-}
       SQUARE_APPLICATION_ID: ${SQUARE_APPLICATION_ID:-} # public: for the card form on /order
+      # Order messages: customer emails (Resend) and new-order pushes (ntfy). Unset: skipped.
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      OWNER_EMAIL: ${OWNER_EMAIL:-}
+      NTFY_URL: ${NTFY_URL:-}
+      NTFY_TOKEN: ${NTFY_TOKEN:-}
     depends_on:
       db: { condition: service_healthy }
     mem_limit: 256m

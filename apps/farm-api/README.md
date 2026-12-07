@@ -36,6 +36,22 @@ Off unless `ONLINE_ORDERING_ENABLED=true` (`farm_online_ordering` in `terraform.
   - **no answer from Square:** left `pending`, with a 503. Retrying the same attempt charges the same order again, so Square returns the first payment instead of charging twice.
 - Orders need Square: a token with ITEMS_READ and PAYMENTS_WRITE, the Online orders location, and `SQUARE_APPLICATION_ID` for the card form. With ordering on but any of these missing, orders are refused.
 
+## Order messages (`src/notifications`)
+
+Confirming an order queues its messages in `order_messages` in the same transaction, so a paid order is never left without them, and a slow email provider never fails an order. farm-api sends what's owed every minute, and straight after each order:
+
+| Message | To | When | Through |
+|---|---|---|---|
+| **confirmation** | the customer | when the deposit is paid | Resend email, with a `.ics` for the pickup window |
+| **reminder** | the customer | 9am New York time the day before pickup (orders placed before then) | Resend email |
+| **owner_alert** | you | when the deposit is paid | ntfy push: order number, stop, item count, estimated total (no customer details) |
+
+- **Retries:** after 1 minute, then doubling up to 6 hours, 12 attempts in all. A message the provider refuses outright (an invalid address) is `failed` straight away. Each Resend send carries an idempotency key, so a retry can't send twice.
+- **Skipped**, not sent: a channel that isn't set up, an order that's no longer confirmed, or a reminder whose pickup has started.
+- **Settings:** `RESEND_API_KEY`, `EMAIL_FROM`, `OWNER_EMAIL` (Reply-To: customers reply to change or cancel), `NTFY_URL` and optional `NTFY_TOKEN`; `farm_notifications` in `terraform.tfvars`. Each channel is optional.
+
+To set up email, add the farm's domain in Resend and the DNS records it gives you (SPF, DKIM), then create an API key with sending access. For pushes, install the ntfy app and subscribe to a long, random topic name on ntfy.sh; anyone who knows the name can read it.
+
 ## Square setup
 
 1. In Square, create a location called **Online orders**. Don't turn on inventory tracking there.
