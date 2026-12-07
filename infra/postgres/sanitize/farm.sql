@@ -25,8 +25,8 @@ DECLARE
 		'delivery_runs.name', 'stops.name', 'stops.address',
 		'run_menu_items.square_item_id', 'run_menu_items.square_variation_id', 'run_menu_items.item_name',
 		'run_menu_items.variation_name', 'run_menu_items.description', 'run_menu_items.image_urls',
-		-- safe: order identifiers and what was ordered
-		'orders.id', 'orders.short_code',
+		-- safe: order identifiers (idempotency_key is a random UUID from the browser) and what was ordered
+		'orders.id', 'orders.short_code', 'orders.idempotency_key',
 		'order_lines.order_id', 'order_lines.square_variation_id', 'order_lines.item_name', 'order_lines.variation_name',
 		'kysely_migration.name', 'kysely_migration.timestamp', 'kysely_migration_lock.id'
 	];

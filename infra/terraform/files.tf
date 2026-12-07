@@ -23,6 +23,7 @@ resource "local_sensitive_file" "platform_env" {
     farm_site_domain   = var.farm_site_domain
     acme_email         = var.acme_email
     square             = var.farm_square
+    online_ordering    = var.farm_online_ordering
   })
 }
 

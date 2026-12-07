@@ -18,6 +18,7 @@ NETWORK=${PROJECT}_backend
 WEB_PORT=${E2E_WEB_PORT:-18081}
 FARM_API_PORT=${E2E_FARM_API_PORT:-18082}
 FARM_ADMIN_PORT=${E2E_FARM_ADMIN_PORT:-18084}
+FARM_SITE_PORT=${E2E_FARM_SITE_PORT:-18085}
 TMP=$(mktemp -d)
 S3_USER=e2es3admin
 S3_PASS=e2es3password12345
@@ -98,6 +99,8 @@ services:
     ports: ["127.0.0.1:$FARM_API_PORT:3002"]
   farm-admin:
     ports: ["127.0.0.1:$FARM_ADMIN_PORT:3003"] # in production only the ts-farm sidecar reaches it
+  farm-site:
+    ports: ["127.0.0.1:$FARM_SITE_PORT:4321"]
 volumes:
   s3-data: {}
 EOF
@@ -125,7 +128,7 @@ psql_super() { platform-compose exec -T -u postgres db psql -v ON_ERROR_STOP=1 -
 
 # --- Stack ------------------------------------------------------------------------------------
 step "Building images"
-platform-compose build -q db barnbooks-api barnbooks-web farm-api
+platform-compose build -q db barnbooks-api barnbooks-web farm-api farm-site
 
 step "S3 gateway (Spaces stand-in)"
 quiet platform-compose up -d s3
@@ -170,6 +173,17 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:$FARM_AP
 	-d 'List-Unsubscribe=One-Click')
 [[ $code == 200 && $(psql_super -d farm -c "SELECT count(*) FROM subscriber WHERE unsubscribed_at IS NOT NULL") == 1 ]] &&
 	pass "one-click unsubscribe as farm_app" || fail "unsubscribe returned $code"
+
+step "farm site (Node server) and ordering switched off"
+quiet platform-compose up -d farm-site
+SITE="http://127.0.0.1:$FARM_SITE_PORT"
+for _ in $(seq 1 30); do curl -sf -o /dev/null "$SITE/" && break; sleep 1; done
+[[ $(curl -s "$SITE/") == *"Get farm updates"* ]] && pass "serves the prebuilt homepage" || fail "homepage not served"
+order_page=$(curl -s "$SITE/order")
+[[ $order_page == *"next ordering window opens soon"* && $order_page != *"data-order"* ]] &&
+	pass "/order, rendered from farm-api inside the platform: ordering off, so 'opens soon'" || fail "/order: ${order_page:0:300}"
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:$FARM_API_PORT/api/orders" -H 'content-type: application/json' -d '{}')
+[[ $code == 503 ]] && pass "farm-api refuses orders while ordering is off" || fail "order with ordering off returned $code"
 
 step "Tailscale sidecars (config only: running them needs real auth keys)"
 config=$(platform-compose --profile tailscale config --format json)

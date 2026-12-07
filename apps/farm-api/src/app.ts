@@ -2,7 +2,11 @@ import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
+import { clientIp } from './client-ip.js'
+import { orderRoutes, type OrderingDeps } from './orders/order.controller.js'
 import { RateLimiter } from './rateLimit.js'
+
+export type { OrderingDeps }
 
 // Public API for the farm website, served under /api on the site's own domain (see the Caddyfile),
 // so the site's forms can post here without CORS.
@@ -34,6 +38,8 @@ export interface Deps {
 	// False if no subscriber has this token.
 	unsubscribe: (token: string) => Promise<boolean>
 	limiter?: RateLimiter
+	// Customer ordering (src/orders)
+	ordering?: OrderingDeps
 }
 
 // Browsers without JavaScript post the form normally and land on a thank-you page. The site's script
@@ -43,7 +49,8 @@ function wantsJson(c: Context) {
 }
 
 function respond(c: Context, status: 200 | 400 | 404 | 429, message: string, redirectTo?: string) {
-	if (wantsJson(c)) return c.json(status === 200 ? { ok: true, message } : { error: message }, status)
+	if (wantsJson(c))
+		return c.json(status === 200 ? { ok: true, message } : { error: message }, status)
 	if (status === 200 && redirectTo) return c.redirect(redirectTo, 303)
 	return c.text(message, status)
 }
@@ -54,23 +61,26 @@ async function readBody(c: Context): Promise<Record<string, unknown>> {
 		: await c.req.parseBody()
 }
 
-// Caddy appends the client's address to X-Forwarded-For; only Caddy can reach this service, so the
-// last entry is the real client. Locally there's no header and everyone shares one bucket.
-function clientIp(c: Context) {
-	return c.req.header('x-forwarded-for')?.split(',').pop()?.trim() || 'local'
-}
-
-export function createApp({ subscribe, unsubscribe, limiter = new RateLimiter(10, 10 * 60_000) }: Deps) {
+export function createApp({
+	subscribe,
+	unsubscribe,
+	limiter = new RateLimiter(10, 10 * 60_000),
+	ordering,
+}: Deps) {
 	const app = new Hono().basePath('/api')
 
 	app.get('/health', c => c.json({ ok: true }))
 
+	app.route('/', orderRoutes(ordering))
+
 	app.post('/subscribe', bodyLimit({ maxSize: 4 * 1024 }), async c => {
-		if (!limiter.allow(clientIp(c))) return respond(c, 429, 'Too many signups from here. Please try again later.')
+		if (!limiter.allow(clientIp(c)))
+			return respond(c, 429, 'Too many signups from here. Please try again later.')
 
 		const parsed = signup.safeParse(await readBody(c))
 		if (!parsed.success) {
-			const message = parsed.error.issues.find(i => i.path[0] === 'email')?.message ?? 'Invalid request'
+			const message =
+				parsed.error.issues.find(i => i.path[0] === 'email')?.message ?? 'Invalid request'
 			return respond(c, 400, message)
 		}
 
@@ -90,10 +100,18 @@ export function createApp({ subscribe, unsubscribe, limiter = new RateLimiter(10
 		const body = await readBody(c)
 		const parsed = token.safeParse(c.req.query('token') ?? body.token)
 		if (!parsed.success) {
-			return respond(c, 400, "That unsubscribe link isn't complete. Please email us and we'll take you off the list.")
+			return respond(
+				c,
+				400,
+				"That unsubscribe link isn't complete. Please email us and we'll take you off the list.",
+			)
 		}
 		if (!(await unsubscribe(parsed.data))) {
-			return respond(c, 404, "We couldn't find that subscription. Please email us and we'll take you off the list.")
+			return respond(
+				c,
+				404,
+				"We couldn't find that subscription. Please email us and we'll take you off the list.",
+			)
 		}
 		return respond(c, 200, "You're unsubscribed. You won't get any more emails from us.")
 	})

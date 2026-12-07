@@ -1,4 +1,6 @@
-# Farm website: static Astro build served by Caddy. Public, behind the platform's edge Caddy.
+# Farm website: Astro, served by its Node server (@astrojs/node, standalone). Every page is built to
+# static HTML except /order, which is rendered per request from farm-api (FARM_API_URL). Public,
+# behind the platform's edge Caddy.
 # Build from this directory: docker build apps/farm-site
 FROM node:24-slim AS build
 WORKDIR /site
@@ -7,6 +9,18 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
-FROM caddy:2-alpine
-COPY --from=build /site/dist /srv
-CMD ["caddy", "file-server", "--root", "/srv", "--listen", ":80"]
+# Runtime dependencies only (astro and the Node adapter), for the server bundle
+FROM node:24-slim AS deps
+WORKDIR /site
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+
+FROM node:24-slim
+WORKDIR /site
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=4321
+COPY --from=deps /site/node_modules ./node_modules
+COPY --from=build /site/dist ./dist
+COPY package.json ./
+USER node
+EXPOSE 4321
+CMD ["node", "dist/server/entry.mjs"]

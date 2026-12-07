@@ -1,13 +1,13 @@
 # Farm site
 
-Static farm website built with [Astro](https://astro.build). Pages are Markdown, the theme is a single CSS file of tokens, and interactivity can be added component-by-component.
+Farm website built with [Astro](https://astro.build). Pages are Markdown, the theme is a single CSS file of tokens, and interactivity can be added component-by-component. Every page is built to static HTML except `/order`, which Astro's Node server renders per request.
 
 ## Run it
 
 ```sh
 npm install
 npm run dev      # http://localhost:4321
-npm run build    # static site in dist/
+npm run build    # dist/client (static pages) and dist/server (node dist/server/entry.mjs)
 npm run check    # type-check .astro/.ts files
 ```
 
@@ -70,7 +70,18 @@ Both end up at `POST /api/unsubscribe`, which sets `unsubscribed_at`. The row is
 
 ## Online order menu
 
-Online pre-orders for delivery runs (spec: `online-ordering-menu-spec.md` at the repo root). Runs, stops and each run's menu live in the `farm` database and are managed in the farm admin (`apps/farm-api`, see its README), which is reachable only over Tailscale. The customer `/order` page comes in a later step.
+Online pre-orders for delivery runs (spec: `online-ordering-menu-spec.md` at the repo root). Runs, stops and each run's menu live in the `farm` database and are managed in the farm admin (`apps/farm-api`, see its README), which is reachable only over Tailscale.
+
+`/order` (`src/pages/order.astro`) is rendered per request from farm-api's `GET /api/order-menu`, at `FARM_API_URL`. It shows the earliest open run whose deadline hasn't passed. The page's script takes the customer through four steps: pickup and items, details, review, confirmation. It then posts to `POST /api/orders`, which checks everything again on the server.
+
+Ordering is **off** unless farm-api has `ONLINE_ORDERING_ENABLED=true`. While it's off, `/order` says the next ordering window opens soon and shows the email signup. Keep it off in production until deposits are taken.
+
+To try it locally (from the repo root), add `ONLINE_ORDERING_ENABLED=true` and the `SQUARE_*` settings to `.env.dev`. Then open a run in the admin and run:
+
+```sh
+npm run farm:api       # http://localhost:3002
+npm run farm:site      # http://localhost:4321/order (proxies /api to farm-api)
+```
 
 ## Adding interactivity
 
@@ -82,4 +93,4 @@ Three levels, use the lightest that works:
 
 ## Deploy
 
-Push to GitHub, then connect the repo in Netlify, Cloudflare Pages or Vercel — all detect Astro automatically (build: `npm run build`, output: `dist`). Free tiers are plenty for a farm site. Set `site` in `astro.config.mjs` to your domain.
+The site runs on the platform Droplet as the `farm-site` container: this directory's `Dockerfile`, running Astro's Node server on port 4321, behind the edge Caddy. Caddy sends `/api/*` to farm-api and everything else here. Merge to `main` and run the platform's `deploy.sh` (see `infra/platform/README.md`). Set `site` in `astro.config.mjs` to your domain.

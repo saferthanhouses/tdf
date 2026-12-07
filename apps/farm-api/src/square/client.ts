@@ -69,6 +69,13 @@ export function squareClient({
 			return objects
 		},
 
+		// These catalog objects by ID (up to 1000). Deleted or unknown IDs are simply missing.
+		async batchRetrieve(objectIds: string[]): Promise<unknown[]> {
+			if (!objectIds.length) return []
+			const res = await request('POST', '/v2/catalog/batch-retrieve', { object_ids: objectIds, include_related_objects: false })
+			return (res.objects as unknown[] | undefined) ?? []
+		},
+
 		async upsertCatalogObject(object: Json): Promise<Json> {
 			return request('POST', '/v2/catalog/object', { idempotency_key: randomUUID(), object })
 		},
