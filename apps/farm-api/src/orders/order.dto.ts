@@ -133,3 +133,21 @@ export interface RunOrders {
 	unpaid: AdminOrder[]
 	totals: { orders: number; items: number; depositsText: string; estTotalText: string }
 }
+
+// The run's pick list: what to bring, then each stop's orders. A printable admin page, and emailed
+// when ordering closes.
+export interface PickList {
+	runId: number
+	runName: string
+	deadlineText: string
+	// Totals per item variation across the run, in menu order: "Lamb leg (Bone-in)", 7
+	items: { name: string; qty: number; byWeight: boolean }[]
+	stops: {
+		name: string
+		address: string
+		instructions: string | null
+		windowText: string
+		orders: AdminOrder[] // confirmed orders only
+	}[]
+	totals: RunOrders['totals'] & { balanceText: string }
+}

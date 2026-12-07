@@ -47,6 +47,8 @@ All sent through Resend, from an outbox. Confirming an order queues its confirma
 | **confirmation** | the customer | when the deposit is paid, with a `.ics` for the pickup window |
 | **reminder** | the customer | 9am New York time the day before pickup (orders placed before then) |
 | **daily summary** | the farm's orders address (`OWNER_EMAIL`) | 9pm New York time, for the 24 hours since 9pm the day before, when there was activity |
+| **pick list** | the farm's orders address | when a run closes (see below) |
+| **no open run** | the farm's orders address | when a run closes and no other is taking orders, unless one opens before it's sent |
 
 - **The daily summary** (`daily_summaries`, one row per day), for each run with activity that day:
   - the new orders: number, customer, stop, items and estimated total
@@ -55,10 +57,18 @@ All sent through Resend, from an outbox. Confirming an order queues its confirma
 
   A day with no activity is recorded as skipped and nothing is sent. If farm-api was down at 9pm, the summary goes out when it's back, up to the next evening. The totals count orders up to 9pm, so a retried summary is the same email.
 - **Retries:** after 1 minute, then doubling up to 6 hours, 12 attempts in all. An email the provider refuses outright (an invalid address) is `failed` straight away. Each send carries an idempotency key, so a retry can't send twice.
-- **Skipped**, not sent: email not set up, an order that's no longer confirmed, or a reminder whose pickup has started.
+- **Skipped**, not sent: email not set up, an order that's no longer confirmed, a reminder whose pickup has started, or a "no open run" warning once a run is open again.
 - **Settings:** `RESEND_API_KEY`, `EMAIL_FROM` and `OWNER_EMAIL` (customers reply there to change or cancel); `farm_notifications` in `terraform.tfvars`. All three or none.
 
 To set up email, add the farm's domain in Resend and the DNS records it gives you (SPF, DKIM), then create an API key with sending access.
+
+## Closing runs (`src/runs`)
+
+farm-api checks every minute for open runs past their order deadline and closes them (`closed`, with `closed_at`). The order page stops showing a closed run, and placing an order checks the run is still open under its lock, so nothing slips in after the deadline. In the same transaction it queues the owner's emails in `run_messages`: the run's **pick list**, and a **no open run** warning if no other run is taking orders, so `/order` doesn't sit empty unnoticed.
+
+To stop orders early, use **Close ordering now** on the run's admin page: it does the same, and the emails go out within a minute. A closed run can't be reopened.
+
+The pick list is also a printable admin page (**Pick list** on the run page, `/runs/:id/pick-list`): totals per item to bring, then each stop's confirmed orders with number, customer, phone, items, estimated total, deposit paid and the balance to collect.
 
 ## Sold-out sync (`src/sold-out`)
 

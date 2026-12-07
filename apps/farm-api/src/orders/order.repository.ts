@@ -211,3 +211,6 @@ export async function findLinesForOrders(db: Db, runId: number, orderIds: string
 }
 
 export type RunOrderLineRow = Awaited<ReturnType<typeof findLinesForOrders>>[number]
+
+export const findRunById = (db: Db, runId: number) =>
+	db.selectFrom('delivery_runs').selectAll().where('id', '=', runId).executeTakeFirst()

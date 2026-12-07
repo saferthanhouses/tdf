@@ -10,14 +10,17 @@ import type { z } from 'zod'
 import type { SquareSettings } from '../admin/config.js'
 import { back, form, notFound, page } from '../admin/http.js'
 import { OrdersPage } from '../admin/orders.view.js'
+import { PickListPage } from '../admin/pick-list.view.js'
 import { MenuPreviewPage, MessagePage, RunPage, RunsPage, StopEditPage } from '../admin/views.js'
 import type { Database } from '../database.js'
 import { buildSnapshot, SNAPSHOT_TYPES } from '../menu/snapshot.js'
+import { loadPickList } from '../notifications/notification.service.js'
 import { listRunOrders } from '../orders/order.service.js'
 import { squareClient, SquareError } from '../square/client.js'
 import { moveForm, runForm, stopForm } from './run.dto.js'
 import {
 	addStop,
+	closeRun,
 	createRun,
 	deleteStop,
 	getRun,
@@ -33,6 +36,7 @@ const NO_RUN = 'No such run'
 const NO_STOP = 'No such stop'
 const SQUARE_READ_FAILED = "Couldn't read the Square catalog"
 const MENU_CHANGED = 'The menu changed in Square since this preview. Check it again.'
+const CLOSED = 'Ordering closed. The pick list is on its way by email.'
 const CREATED = 'Draft run created. Add its stops, then open ordering.'
 
 export interface RunRoutesDeps {
@@ -137,6 +141,18 @@ export function runRoutes({ db, square, defaultDepositCents, listCatalog, now }:
 			'Stops reordered.',
 		),
 	)
+
+	routes.post(
+		'/runs/:runId/close',
+		change(c => closeRun(db, runId(c), now()), CLOSED),
+	)
+
+	routes.get('/runs/:runId/pick-list', async c => {
+		const run = await getRun(db, runId(c))
+		if (!run) return notFound(c, NO_RUN)
+		const list = await loadPickList(db, run.id)
+		return page(c, `Pick list · ${run.name}`, <PickListPage list={list} status={run.status} />)
+	})
 
 	routes.get('/runs/:runId/stops/:stopId/edit', async c => {
 		const run = await getRun(db, runId(c))

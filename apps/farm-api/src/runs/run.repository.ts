@@ -117,3 +117,26 @@ export async function countOrdersByStop(db: Db, runId: number) {
 		.execute()
 	return new Map(rows.map(r => [r.stop_id, r.n]))
 }
+
+// Open runs whose deadline has passed, locked for closing. SKIP LOCKED: a run another closer (or an
+// order being placed) holds is picked up next round.
+export const lockDueRuns = (trx: Db, now: Date) =>
+	trx
+		.selectFrom('delivery_runs')
+		.selectAll()
+		.where('status', '=', 'open')
+		.where('order_deadline', '<=', now)
+		.forUpdate()
+		.skipLocked()
+		.execute()
+
+// Is any run still taking orders?
+export async function hasOpenRun(db: Db, now: Date) {
+	const run = await db
+		.selectFrom('delivery_runs')
+		.select('id')
+		.where('status', '=', 'open')
+		.where('order_deadline', '>', now)
+		.executeTakeFirst()
+	return Boolean(run)
+}

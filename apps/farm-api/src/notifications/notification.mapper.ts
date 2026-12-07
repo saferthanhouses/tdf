@@ -6,10 +6,12 @@ import { dollars } from '../orders/order.mapper.js'
 import { formatNy, formatNyDate, formatWindow } from '../time.js'
 import { calendarFile } from './calendar.js'
 import type { EmailMessage } from './notification.dto.js'
+import type { PickList } from '../orders/order.dto.js'
 import type {
 	findLinesOf,
 	OrderForMessage,
 	PlacedOrderRow,
+	RunForMessage,
 	RunTotalsRows,
 } from './notification.repository.js'
 
@@ -327,5 +329,120 @@ export function toDailySummaryEmail(data: DailySummaryData): EmailMessage {
 		subject: `Orders for ${day}: ${confirmed} new${subjectExtra}`,
 		html,
 		text,
+	}
+}
+
+// --- The owner's emails about a run
+
+const muted = 'color:#6b625a;'
+const cellStyle = 'padding:4px 8px 4px 0;border-bottom:1px solid #e8e2da;vertical-align:top;'
+const tableStyle = 'width:100%;border-collapse:collapse;margin:0 0 14px;'
+const listStyle = 'margin:0 0 14px;padding-left:20px;'
+const subheading = (html: string) => `<h2 style="font-size:17px;margin:22px 0 6px;">${html}</h2>`
+const PICK_LIST_FOOTER = 'A printable copy is on the Pick list page of the run in the farm admin.'
+const NOTHING_TO_BRING = 'Nothing: no orders.'
+const NO_ORDERS = 'No orders.'
+
+const weightMark = (byWeight: boolean) => (byWeight ? ' (by weight)' : '')
+
+type PickStop = PickList['stops'][number]
+type PickOrder = PickStop['orders'][number]
+type PickItem = PickList['items'][number]
+
+const orderMoney = (o: PickOrder) =>
+	`${o.estTotalText} · paid ${o.depositText} · due ${o.balanceText}`
+const itemText = (i: PickItem) => `${i.qty} × ${i.name}${weightMark(i.byWeight)}`
+const cell = (html: string, extra = '') => `<td style="${cellStyle}${extra}">${html}</td>`
+
+function pickOrderRow(o: PickOrder) {
+	const cells = [
+		cell(`<strong>#${escapeHtml(o.orderNumber)}</strong>`, 'white-space:nowrap;'),
+		cell(`${escapeHtml(o.name)}<br>${escapeHtml(o.phone)}`),
+		cell(o.lines.map(l => escapeHtml(l.text)).join('<br>')),
+		cell(escapeHtml(orderMoney(o)), 'white-space:nowrap;'),
+	]
+	return `<tr>${cells.join('')}</tr>`
+}
+
+function pickStopHtml(stop: PickStop) {
+	const rows = stop.orders.map(pickOrderRow).join('')
+	const where = [stop.windowText, stop.address, stop.instructions].filter((w): w is string =>
+		Boolean(w),
+	)
+	const whereHtml = where.map(w => escapeHtml(w).replace(/\n/g, '<br>')).join('<br>')
+	const orders = stop.orders.length
+		? `<table role="presentation" style="${tableStyle}">${rows}</table>`
+		: paragraph(NO_ORDERS, muted)
+	const count = `<span style="font-weight:normal;${muted}">(${stop.orders.length})</span>`
+	return subheading(`${escapeHtml(stop.name)} ${count}`) + paragraph(whereHtml, muted) + orders
+}
+
+function pickStopText(stop: PickStop) {
+	const empty = stop.orders.length ? [] : [NO_ORDERS]
+	return [
+		'',
+		`${stop.name} (${stop.orders.length})`,
+		stop.windowText,
+		stop.address,
+		...(stop.instructions ? [stop.instructions] : []),
+		...empty,
+		...stop.orders.flatMap(o => [
+			'',
+			`#${o.orderNumber} ${o.name}, ${o.phone}`,
+			...o.lines.map(l => `  ${l.text}`),
+			`  ${orderMoney(o)}`,
+		]),
+	]
+}
+
+export function toPickListEmail(list: PickList, to: string): EmailMessage {
+	const t = list.totals
+	const heading = `Pick list: ${list.runName}`
+	const counts = `${plural(t.orders, 'order')}, ${plural(t.items, 'item')}`
+	const intro =
+		`Ordering closed ${list.deadlineText}. ${counts}: estimated ${t.estTotalText}, ` +
+		`deposits paid ${t.depositsText}, ${t.balanceText} to collect.`
+	const itemsHtml = list.items.length
+		? `<ul style="${listStyle}">${list.items.map(i => listItem(itemText(i))).join('')}</ul>`
+		: paragraph(NOTHING_TO_BRING, muted)
+	const itemsText = list.items.length ? list.items.map(i => `- ${itemText(i)}`) : [NOTHING_TO_BRING]
+
+	const html = htmlEmail(heading, [
+		paragraph(escapeHtml(intro)),
+		subheading('To bring'),
+		itemsHtml,
+		...list.stops.map(pickStopHtml),
+		paragraph(escapeHtml(PICK_LIST_FOOTER), `font-size:13px;${muted}`),
+	])
+	const text = textBlock([
+		heading,
+		'',
+		intro,
+		'',
+		'To bring:',
+		...itemsText,
+		...list.stops.flatMap(pickStopText),
+		'',
+		PICK_LIST_FOOTER,
+	])
+	return { to, subject: `${heading} (${plural(t.orders, 'order')})`, html, text }
+}
+
+const NO_OPEN_RUN = 'Online ordering has no open run'
+
+export function toNoOpenRunEmail(run: RunForMessage, to: string): EmailMessage {
+	const lines = [
+		`Ordering for ${run.name} closed, and no other run is open.`,
+		'Until one is, the order page says the next ordering window opens soon.',
+		'To take orders again, create the next run in the farm admin and open ordering.',
+	]
+	return {
+		to,
+		subject: NO_OPEN_RUN,
+		html: htmlEmail(
+			NO_OPEN_RUN,
+			lines.map(l => paragraph(escapeHtml(l))),
+		),
+		text: textBlock([NO_OPEN_RUN, '', ...lines]),
 	}
 }

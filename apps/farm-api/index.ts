@@ -9,6 +9,7 @@ import { loadOrderingConfig, paymentsForBrowser } from './src/orders/order.confi
 import { currentMenu, OrderError, placeOrder } from './src/orders/order.service.js'
 import { squareCharge } from './src/orders/payments.js'
 import { squareSoldOutCheck } from './src/orders/sold-out.js'
+import { createRunCloser } from './src/runs/run.service.js'
 import type { WebhookDeps } from './src/sold-out/sold-out.controller.js'
 import { loadWebhookConfig } from './src/sold-out/sold-out.config.js'
 import { createSoldOutSync } from './src/sold-out/sold-out.service.js'
@@ -29,6 +30,9 @@ delivery.start()
 if (!emailReady) {
 	console.warn(`emails aren't set up (missing ${email.missing.join(', ')}): they're skipped`)
 }
+
+// Runs close at their deadline (checked every minute), queuing the owner's pick list
+createRunCloser({ db, onClosed: delivery.kick }).start()
 
 const ordering = loadOrderingConfig()
 let orderingDeps: OrderingDeps | undefined
