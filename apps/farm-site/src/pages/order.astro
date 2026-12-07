@@ -55,6 +55,7 @@ Astro.response.headers.set("Cache-Control", "no-store");
                   <strong>{stop.name}</strong>
                   <span class="muted">{stop.windowText}</span>
                   <span class="muted">{stop.address}</span>
+                  {stop.instructions && <span class="muted instructions">{stop.instructions}</span>}
                 </span>
               </label>
             ))}
@@ -160,6 +161,9 @@ Astro.response.headers.set("Cache-Control", "no-store");
 
   const usd = (cents: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
   const escape = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+  // A stop's pickup instructions under its address, line breaks kept (by CSS)
+  const instructionsHtml = (text: string | null) =>
+    text ? `<br><span class="muted instructions">${escape(text)}</span>` : "";
 
   const root = document.querySelector<HTMLElement>("[data-order]");
   if (root) {
@@ -249,7 +253,7 @@ Astro.response.headers.set("Cache-Control", "no-store");
         })
         .join("");
       root.querySelector("[data-review]")!.innerHTML = `
-        <p><strong>Pickup:</strong> ${escape(stop.name)}, ${escape(stop.windowText)}<br><span class="muted">${escape(stop.address)}</span></p>
+        <p><strong>Pickup:</strong> ${escape(stop.name)}, ${escape(stop.windowText)}<br><span class="muted">${escape(stop.address)}</span>${instructionsHtml(stop.instructions)}</p>
         <table class="summary">${rows}
           <tr class="total"><td>Estimated total</td><td>${usd(total())}</td></tr>
           <tr><td>Deposit due now</td><td>${usd(run.depositCents)}</td></tr>
@@ -360,7 +364,7 @@ Astro.response.headers.set("Cache-Control", "no-store");
 
     function confirm(order: {
       orderNumber: string;
-      stop: { name: string; address: string; windowText: string };
+      stop: { name: string; address: string; instructions: string | null; windowText: string };
       run: { deadlineText: string };
       lines: { itemName: string; variationName: string; qty: number; pricing: string; lineTotalCents: number }[];
       estTotalCents: number;
@@ -375,7 +379,7 @@ Astro.response.headers.set("Cache-Control", "no-store");
         .join("");
       root!.querySelector("[data-confirmation]")!.innerHTML = `
         <h2>Thank you! Your order number is <span class="order-number">${escape(order.orderNumber)}</span></h2>
-        <p><strong>Pickup:</strong> ${escape(order.stop.name)}, ${escape(order.stop.windowText)}<br><span class="muted">${escape(order.stop.address)}</span></p>
+        <p><strong>Pickup:</strong> ${escape(order.stop.name)}, ${escape(order.stop.windowText)}<br><span class="muted">${escape(order.stop.address)}</span>${instructionsHtml(order.stop.instructions)}</p>
         <table class="summary">${rows}
           <tr class="total"><td>Estimated total</td><td>${usd(order.estTotalCents)}</td></tr>
           <tr><td>Deposit paid</td><td>${usd(order.depositCents)}</td></tr>
@@ -417,6 +421,7 @@ Astro.response.headers.set("Cache-Control", "no-store");
   }
   .stop:has(input:checked) { border-color: var(--color-primary); outline: 1px solid var(--color-primary); }
   .stop > span { display: grid; }
+  .instructions { white-space: pre-line; }
   .stop input { margin-top: 0.35em; }
 
   .items { display: grid; gap: var(--space-3); }

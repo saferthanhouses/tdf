@@ -130,6 +130,7 @@ const order: OrderForMessage = {
 	order_deadline: new Date('2026-12-11T00:00:00Z'), // Thu, Dec 10, 7:00 PM in New York
 	stop_name: 'Bushwick',
 	address: 'Maria Hernandez Park, Brooklyn',
+	instructions: 'North gate & benches\nLook for the white van',
 	pickup_start: new Date('2026-12-12T15:00:00Z'), // Sat 10am New York
 	pickup_end: new Date('2026-12-12T17:00:00Z'),
 	lines: [
@@ -182,6 +183,20 @@ test('confirmation: everything the spec asks for, in HTML and text, with the pic
 	// Without it, some clients show × – ’ as mojibake
 	assert.ok(message.html.includes('<meta charset="utf-8">'))
 	assert.ok(toReminderEmail(order).html.includes('<meta charset="utf-8">'))
+})
+
+test('pickup instructions: with the address in the confirmation, reminder and calendar', () => {
+	for (const message of [toConfirmationEmail(order), toReminderEmail(order)]) {
+		assert.ok(message.text.includes('North gate & benches\nLook for the white van'))
+		assert.ok(message.html.includes('North gate &amp; benches<br>Look for the white van'))
+	}
+	const ics = Buffer.from(toConfirmationEmail(order).attachments![0]!.content, 'base64').toString()
+	assert.ok(ics.replace(/\r\n /g, '').includes('North gate & benches\\nLook for the white van'))
+
+	// None set: nothing extra
+	const plain = toConfirmationEmail({ ...order, instructions: null })
+	assert.ok(!plain.text.includes('null') && !plain.html.includes('null'))
+	assert.ok(plain.text.includes('Maria Hernandez Park, Brooklyn\nSat, Dec 12'))
 })
 
 test('messages are the same every time (so a retried send matches its idempotency key)', () => {

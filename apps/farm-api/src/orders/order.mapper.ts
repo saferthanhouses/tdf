@@ -81,6 +81,7 @@ export function toOrderMenu(
 				id: s.id,
 				name: s.name,
 				address: s.address,
+				instructions: s.instructions,
 				pickupStart: s.pickup_start.toISOString(),
 				pickupEnd: s.pickup_end.toISOString(),
 				windowText: formatWindow(s.pickup_start, s.pickup_end),
@@ -98,6 +99,7 @@ export function toPlacedOrder({ order, lines }: OrderWithLines): PlacedOrder {
 		stop: {
 			name: order.stop_name,
 			address: order.address,
+			instructions: order.instructions,
 			windowText: formatWindow(order.pickup_start, order.pickup_end),
 		},
 		lines: lines.map(l => ({

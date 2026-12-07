@@ -65,6 +65,23 @@ test('create a run in New York time, add a stop, see them on the run page', asyn
 	assert.equal(run.order_deadline.toISOString(), '2026-12-11T01:00:00.000Z') // 8pm EST
 })
 
+test('stop instructions: entered in the form, shown under the address, kept on edit', async () => {
+	const runPath = await newRunWithStop()
+	const stopId = /stops\/(\d+)\/edit/.exec(await (await get(runPath)).text())![1]!
+	const saved = await post(`${runPath}/stops/${stopId}`, {
+		name: 'Bushwick',
+		address: 'Maria Hernandez Park',
+		instructions: 'North gate <b>\r\nWhite van',
+		pickup_start: '2026-12-12T10:00',
+		pickup_end: '2026-12-12T12:00',
+	})
+	assert.match(location(saved), /notice=Stop\+saved/)
+	const page = await (await get(runPath)).text()
+	assert.ok(page.includes('<div class="muted lines">North gate &lt;b&gt;\nWhite van</div>'), page)
+	const edit = await (await get(`${runPath}/stops/${stopId}/edit`)).text()
+	assert.match(edit, /<textarea name="instructions"[^>]*>North gate &lt;b&gt;\nWhite van<\/textarea>/)
+})
+
 test('bad input comes back as a message, not an error page', async () => {
 	const res = await post('/runs', { name: 'X', order_deadline: 'soon', deposit: '25' })
 	assert.equal(res.status, 303)
@@ -126,10 +143,27 @@ test('once an open run has an order, the run page says the menu is frozen and re
 	assert.match(location(res), /error=This\+run\+already\+has\+orders/)
 })
 
-test('editing an open run is refused with a message', async () => {
+test('an open run can be edited; with orders the deposit is locked and the stop shows its count', async () => {
 	const runPath = await newRunWithStop()
 	const fingerprint = /name="fingerprint" value="([0-9a-f]+)"/.exec(await (await get(`${runPath}/menu`)).text())![1]!
 	await post(`${runPath}/open`, { fingerprint })
-	const res = await post(runPath, { name: 'Renamed', order_deadline: '2026-12-10T20:00', deposit: '25' })
-	assert.match(location(res), /only\+draft\+runs\+can\+be\+edited/)
+	const saved = await post(runPath, { name: 'Renamed', order_deadline: '2026-12-11T20:00', deposit: '25' })
+	assert.match(location(saved), /notice=Run\+saved/)
+	let page = await text(await get(runPath))
+	assert.ok(page.includes('Renamed') && page.includes('Ordering is open: changes show on the order page'))
+
+	const runId = Number(runPath.split('/').pop())
+	const stop = await db().selectFrom('stops').select('id').where('run_id', '=', runId).executeTakeFirstOrThrow()
+	await db()
+		.insertInto('orders')
+		.values({ short_code: `E${runId}`, run_id: runId, stop_id: stop.id, name: 'A', email: 'a@example.com', phone: '555', est_total_cents: 3000, deposit_cents: 2500 })
+		.execute()
+	page = await text(await get(runPath))
+	assert.match(page, /name="deposit"[^>]*readonly/)
+	assert.ok(page.includes('can&#39;t change: customers have paid it'))
+	assert.ok(!page.includes(`action="${runPath}/stops/${stop.id}/delete"`), 'a stop with orders has no Delete')
+	const edit = await text(await get(`${runPath}/stops/${stop.id}/edit`))
+	assert.ok(edit.includes('1 order for this stop. Those customers aren&#39;t told'))
+	const refused = await post(runPath, { name: 'Renamed', order_deadline: '2026-12-11T20:00', deposit: '30' })
+	assert.match(errorOf(refused) ?? '', /deposit can't change/)
 })

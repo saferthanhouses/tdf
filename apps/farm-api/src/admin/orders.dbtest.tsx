@@ -8,7 +8,7 @@ import type { MenuRow } from '../menu/snapshot.js'
 import { createMessageDelivery } from '../notifications/notification.service.js'
 import { placeOrder } from '../orders/order.service.js'
 import type { ChargeResult } from '../orders/payments.js'
-import { addStop, createRun, openRun } from '../runs.js'
+import { addStop, createRun, openRun } from '../runs/run.service.js'
 import { useTestDatabase } from '../testing/database.js'
 import { createAdminApp } from './app.js'
 

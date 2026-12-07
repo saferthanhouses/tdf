@@ -1,6 +1,6 @@
 import { beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addStop, createRun, openRun } from '../runs.js'
+import { addStop, createRun, openRun, updateStop } from '../runs/run.service.js'
 import type { MenuRow } from '../menu/snapshot.js'
 import { useTestDatabase } from '../testing/database.js'
 import type { OrderInput } from './order.dto.js'
@@ -50,11 +50,13 @@ beforeEach(async () => {
 
 async function openRunWith(deadline: Date, rows = MENU, name = 'Run') {
 	const runId = await createRun(db(), { name, orderDeadline: deadline, depositCents: 2500 })
+	// Pickup two days after ordering closes (Dec 12, 10am New York for a Dec 10 deadline)
+	const pickupDay = deadline.getUTCDate() + 2
 	const stopId = await addStop(db(), runId, {
 		name: 'Bushwick',
 		address: 'Maria Hernandez Park',
-		pickupStart: day(12, 15),
-		pickupEnd: day(12, 17),
+		pickupStart: day(pickupDay, 15),
+		pickupEnd: day(pickupDay, 17),
 	})
 	await openRun(db(), runId, rows, now)
 	return { runId, stopId }
@@ -100,6 +102,38 @@ const ordersFor = (runId: number) =>
 
 // Which run the customer sees
 
+test("a stop's instructions are on the menu and in the placed order", async () => {
+	const { runId, stopId } = await openRunWith(day(10))
+	await updateStop(db(), runId, stopId, {
+		name: 'Bushwick',
+		address: 'Maria Hernandez Park',
+		instructions: 'By the north gate',
+		pickupStart: day(12, 15),
+		pickupEnd: day(12, 17),
+	})
+	const { run } = await currentMenu(db(), now)
+	assert.equal(run?.stops[0]?.instructions, 'By the north gate')
+	const placed = await placeOrder(
+		db(),
+		{
+			runId,
+			stopId,
+			lines: [{ variationId: 'PIE', qty: 2 }],
+			name: 'Pat Doe',
+			email: 'pat@example.com',
+			phone: '(917) 555-0123',
+			idempotencyKey: 'instructions-key-1',
+			cardToken: 'cnon:x',
+		},
+		{
+			checkSoldOut: async () => new Set(),
+			charge: async () => ({ outcome: 'paid', paymentId: 'P' }),
+			now,
+		},
+	)
+	assert.equal(placed.stop.instructions, 'By the north gate')
+})
+
 test('no open run: nothing to show', async () => {
 	assert.deepEqual(await currentMenu(db(), now), { run: null })
 })
@@ -111,8 +145,8 @@ test('one open run: its stops and menu, grouped by item, with display text', asy
 	assert.equal(run?.deadlineText, 'Thu, Dec 10, 6:00 PM')
 	assert.equal(run?.depositCents, 2500)
 	assert.deepEqual(
-		run?.stops.map(s => [s.name, s.windowText]),
-		[['Bushwick', 'Sat, Dec 12, 10:00 AM – 12:00 PM']],
+		run?.stops.map(s => [s.name, s.windowText, s.instructions]),
+		[['Bushwick', 'Sat, Dec 12, 10:00 AM – 12:00 PM', null]],
 	)
 	assert.deepEqual(
 		run?.items.map(i => [i.name, i.variations.map(v => [v.id, v.priceText, v.maxQty, v.soldOut])]),

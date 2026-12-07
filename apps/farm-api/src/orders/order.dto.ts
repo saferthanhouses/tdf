@@ -40,7 +40,7 @@ export interface PlacedOrder {
 	orderNumber: string
 	status: 'confirmed'
 	run: { name: string; deadlineText: string }
-	stop: { name: string; address: string; windowText: string }
+	stop: { name: string; address: string; instructions: string | null; windowText: string }
 	lines: {
 		variationId: string
 		itemName: string
@@ -79,6 +79,7 @@ export interface MenuStop {
 	id: number
 	name: string
 	address: string
+	instructions: string | null // how to find the pickup; may have line breaks
 	pickupStart: string // ISO
 	pickupEnd: string // ISO
 	windowText: string // "Sat, Jan 10, 10:00 AM – 12:00 PM"

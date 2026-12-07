@@ -20,7 +20,7 @@ export interface OrderRun {
   orderDeadline: string;
   deadlineText: string;
   depositCents: number;
-  stops: { id: number; name: string; address: string; pickupStart: string; pickupEnd: string; windowText: string }[];
+  stops: { id: number; name: string; address: string; instructions: string | null; pickupStart: string; pickupEnd: string; windowText: string }[];
   items: { squareItemId: string; name: string; description: string | null; imageUrls: string[]; variations: OrderVariation[] }[];
 }
 
