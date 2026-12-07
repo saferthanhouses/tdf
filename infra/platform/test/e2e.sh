@@ -171,6 +171,18 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:$FARM_AP
 [[ $code == 200 && $(psql_super -d farm -c "SELECT count(*) FROM subscriber WHERE unsubscribed_at IS NOT NULL") == 1 ]] &&
 	pass "one-click unsubscribe as farm_app" || fail "unsubscribe returned $code"
 
+step "Tailscale sidecars (config only: running them needs real auth keys)"
+config=$(platform-compose --profile tailscale config --format json)
+for svc in $(jq -r '.services | keys[] | select(startswith("ts-"))' <<<"$config"); do
+	host=$(jq -r --arg s "$svc" '.services[$s].hostname // empty' <<<"$config")
+	serve=$(jq -r --arg s "$svc" '.services[$s].volumes[] | select(.target == "/config/serve.json") | .source' <<<"$config")
+	for target in $(jq -r '.. | .Proxy? // empty' "$serve" | sed -E 's#^https?://([^:/]+).*#\1#'); do
+		# A container's own hostname resolves to itself, so the proxy would connect back to the sidecar.
+		[[ $target != "$host" ]] && pass "$svc proxies to $target, not its own hostname ($host)" ||
+			fail "$svc's serve config proxies to $target, its own hostname: it would connect to itself (a 502)"
+	done
+done
+
 step "farm admin"
 quiet platform-compose up -d farm-admin
 networks=$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' "$(platform-compose ps -q farm-admin)")

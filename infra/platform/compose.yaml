@@ -209,8 +209,12 @@ services:
     image: tailscale/tailscale:stable
     profiles: [tailscale]
     restart: unless-stopped
-    hostname: farm-admin
+    # Not "farm-admin": inside this container its own hostname resolves to itself, so the serve
+    # config's proxy to http://farm-admin:3003 would loop back here (a 502). TS_HOSTNAME sets the
+    # tailnet name instead.
+    hostname: ts-farm
     environment:
+      TS_HOSTNAME: farm-admin
       TS_AUTHKEY: ${TS_AUTHKEY_FARM:-}
       TS_STATE_DIR: /var/lib/tailscale
       TS_SERVE_CONFIG: /config/serve.json
