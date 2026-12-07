@@ -6,6 +6,7 @@ import type { Child } from 'hono/jsx'
 import type { Selectable } from 'kysely'
 import type { DeliveryRunTable, RunMenuItemTable, StopTable } from '../database.js'
 import type { Excluded, MenuRow } from '../menu/snapshot.js'
+import type { RunDetail } from '../runs/run.service.js'
 import { formatNy, formatWindow, toNyInput } from '../time.js'
 
 type Run = Selectable<DeliveryRunTable>
@@ -196,8 +197,9 @@ function MenuTable(props: { rows: Pick<MenuItem, 'item_name' | 'variation_name' 
 	)
 }
 
-export function RunPage(props: { run: Run; stops: Stop[]; menu: MenuItem[]; orderCount: number }) {
-	const { run, stops, menu } = props
+export function RunPage(props: { run: RunDetail }) {
+	const { run } = props
+	const { stops, menu, orderCount } = run
 	const draft = run.status === 'draft'
 	const base = `/runs/${run.id}`
 	return (
@@ -215,7 +217,7 @@ export function RunPage(props: { run: Run; stops: Stop[]; menu: MenuItem[]; orde
 			{!draft && (
 				<p>
 					<a class="button" href={`${base}/orders`}>
-						Orders ({props.orderCount})
+						Orders ({orderCount})
 					</a>
 				</p>
 			)}
@@ -296,13 +298,13 @@ export function RunPage(props: { run: Run; stops: Stop[]; menu: MenuItem[]; orde
 			)}
 			{run.status === 'open' && (
 				<p>
-					{props.orderCount === 0 ? (
+					{orderCount === 0 ? (
 						<a class="button" href={`${base}/menu`}>
 							Refresh the menu from Square
 						</a>
 					) : (
 						<span class="muted">
-							Frozen: this run has {props.orderCount} order{props.orderCount === 1 ? '' : 's'}. Only sold-out status changes now.
+							Frozen: this run has {orderCount} order{orderCount === 1 ? '' : 's'}. Only sold-out status changes now.
 						</span>
 					)}
 				</p>

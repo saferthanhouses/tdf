@@ -1,6 +1,6 @@
 import { beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addStop, createRun, openRun } from '../runs.js'
+import { addStop, createRun, openRun } from '../runs/run.service.js'
 import type { MenuRow } from '../menu/snapshot.js'
 import { useTestDatabase } from '../testing/database.js'
 import type { OrderInput } from './order.dto.js'
