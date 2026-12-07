@@ -168,6 +168,9 @@ services:
       SQUARE_ENV: ${SQUARE_ENV:-production}
       SQUARE_ONLINE_LOCATION_ID: ${SQUARE_ONLINE_LOCATION_ID:-}
       SQUARE_APPLICATION_ID: ${SQUARE_APPLICATION_ID:-} # public: for the card form on /order
+      # Square's catalog webhook (sold-out within seconds). Unset: synced every 10 minutes.
+      SQUARE_WEBHOOK_SIGNATURE_KEY: ${SQUARE_WEBHOOK_SIGNATURE_KEY:-}
+      SQUARE_WEBHOOK_URL: ${SQUARE_WEBHOOK_URL:-}
       # Order emails through Resend (customers' and the daily summary). Unset: skipped.
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       EMAIL_FROM: ${EMAIL_FROM:-}

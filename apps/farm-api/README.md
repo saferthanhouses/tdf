@@ -60,6 +60,12 @@ All sent through Resend, from an outbox. Confirming an order queues its confirma
 
 To set up email, add the farm's domain in Resend and the DNS records it gives you (SPF, DKIM), then create an API key with sending access.
 
+## Sold-out sync (`src/sold-out`)
+
+The menu is frozen when a run opens, except for sold-out. farm-api copies Square's sold-out toggle on the **Online orders** location into each open run's menu every 10 minutes, and straight away when Square's webhook says the catalog changed. Placing an order still checks Square live, so a just-sold-out item is refused even before the menu catches up. Orders already placed aren't touched.
+
+The webhook is optional (`SQUARE_WEBHOOK_SIGNATURE_KEY` and `SQUARE_WEBHOOK_URL`, or `webhook_signature_key` and `webhook_url` in `farm_square`). To set it up, in the Square Developer Dashboard add a webhook subscription for `catalog.version.updated` with the URL `https://<farm domain>/api/square/webhook`, then copy its signature key. The URL setting must match the subscription exactly: Square signs it with the body, and unsigned or wrongly signed calls are refused.
+
 ## Square setup
 
 1. In Square, create a location called **Online orders**. Don't turn on inventory tracking there.

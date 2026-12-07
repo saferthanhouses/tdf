@@ -147,12 +147,23 @@ variable "farm_square" {
     attr_maxqty_id        = string
     attr_avgweight_id     = string
     default_deposit_cents = optional(number)
+    # Optional: Square's catalog webhook, so sold-out shows on /order within seconds (otherwise
+    # within 10 minutes). The URL exactly as entered in the subscription.
+    webhook_signature_key = optional(string, "")
+    webhook_url           = optional(string, "") # https://<farm domain>/api/square/webhook
   })
   default   = null
   sensitive = true
   validation {
     condition     = var.farm_square == null ? true : contains(["production", "sandbox"], var.farm_square.environment)
     error_message = "farm_square.environment must be \"production\" or \"sandbox\"."
+  }
+  validation {
+    condition = var.farm_square == null ? true : (
+      (var.farm_square.webhook_signature_key == "") == (var.farm_square.webhook_url == "")
+      && (var.farm_square.webhook_url == "" || can(regex("^https://[^/\\s]+/\\S*$", var.farm_square.webhook_url)))
+    )
+    error_message = "farm_square: set webhook_signature_key and webhook_url together (an https URL), or neither."
   }
 }
 

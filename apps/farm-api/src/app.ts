@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { clientIp } from './client-ip.js'
 import { orderRoutes, type OrderingDeps } from './orders/order.controller.js'
 import { RateLimiter } from './rateLimit.js'
+import { webhookRoutes, type WebhookDeps } from './sold-out/sold-out.controller.js'
 
 export type { OrderingDeps }
 
@@ -40,6 +41,8 @@ export interface Deps {
 	limiter?: RateLimiter
 	// Customer ordering (src/orders)
 	ordering?: OrderingDeps
+	// Square's catalog webhook (src/sold-out); without it the route answers 404
+	squareWebhook?: WebhookDeps
 }
 
 // Browsers without JavaScript post the form normally and land on a thank-you page. The site's script
@@ -66,12 +69,14 @@ export function createApp({
 	unsubscribe,
 	limiter = new RateLimiter(10, 10 * 60_000),
 	ordering,
+	squareWebhook,
 }: Deps) {
 	const app = new Hono().basePath('/api')
 
 	app.get('/health', c => c.json({ ok: true }))
 
 	app.route('/', orderRoutes(ordering))
+	app.route('/', webhookRoutes(squareWebhook))
 
 	app.post('/subscribe', bodyLimit({ maxSize: 4 * 1024 }), async c => {
 		if (!limiter.allow(clientIp(c)))
