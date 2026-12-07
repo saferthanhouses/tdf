@@ -61,7 +61,11 @@ const paragraph = (html: string, style = '') => `<p style="margin:0 0 14px;${sty
 
 function htmlEmail(heading: string, sections: string[]) {
 	return [
-		'<!doctype html><html><body style="margin:0;padding:24px 12px;background:#f6f3ee;">',
+		// UTF-8 declared in the document too: some clients ignore the email's own header (× – ’)
+		'<!doctype html><html lang="en"><head><meta charset="utf-8">',
+		'<meta name="viewport" content="width=device-width, initial-scale=1">',
+		`<title>${escapeHtml(heading)}</title></head>`,
+		'<body style="margin:0;padding:24px 12px;background:#f6f3ee;">',
 		'<div style="max-width:560px;margin:0 auto;background:#ffffff;padding:28px 24px;border-radius:8px;',
 		'font:15px/1.5 Georgia,serif;color:#2b2622;">',
 		`<h1 style="font-size:22px;margin:0 0 18px;">${escapeHtml(heading)}</h1>`,

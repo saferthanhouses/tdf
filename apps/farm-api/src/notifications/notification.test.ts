@@ -215,6 +215,9 @@ test('confirmation: everything the spec asks for, in HTML and text, with the pic
 	const ics = Buffer.from(message.attachments![0]!.content, 'base64').toString()
 	assert.equal(message.attachments![0]!.filename, 'pickup.ics')
 	assert.match(ics, /DTSTART:20261212T150000Z/)
+	// Without it, some clients show × – ’ as mojibake
+	assert.ok(message.html.includes('<meta charset="utf-8">'))
+	assert.ok(toReminderEmail(order).html.includes('<meta charset="utf-8">'))
 })
 
 test('messages are the same every time (so a retried send matches its idempotency key)', () => {
