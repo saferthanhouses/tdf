@@ -185,6 +185,18 @@ order_page=$(curl -s "$SITE/order")
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:$FARM_API_PORT/api/orders" -H 'content-type: application/json' -d '{}')
 [[ $code == 503 ]] && pass "farm-api refuses orders while ordering is off" || fail "order with ordering off returned $code"
 
+step "Tailscale sidecars (config only: running them needs real auth keys)"
+config=$(platform-compose --profile tailscale config --format json)
+for svc in $(jq -r '.services | keys[] | select(startswith("ts-"))' <<<"$config"); do
+	host=$(jq -r --arg s "$svc" '.services[$s].hostname // empty' <<<"$config")
+	serve=$(jq -r --arg s "$svc" '.services[$s].volumes[] | select(.target == "/config/serve.json") | .source' <<<"$config")
+	for target in $(jq -r '.. | .Proxy? // empty' "$serve" | sed -E 's#^https?://([^:/]+).*#\1#'); do
+		# A container's own hostname resolves to itself, so the proxy would connect back to the sidecar.
+		[[ $target != "$host" ]] && pass "$svc proxies to $target, not its own hostname ($host)" ||
+			fail "$svc's serve config proxies to $target, its own hostname: it would connect to itself (a 502)"
+	done
+done
+
 step "farm admin"
 quiet platform-compose up -d farm-admin
 networks=$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' "$(platform-compose ps -q farm-admin)")
@@ -198,6 +210,13 @@ run_url=$(admin_post /runs 'name=E2E+run&order_deadline=2099-01-10T20:00&deposit
 run_path=$(sed -E 's#^https?://[^/]+##; s#\?.*##' <<<"$run_url")
 [[ $(admin_post "$run_path/stops" 'name=Bushwick&address=Maria+Hernandez+Park&pickup_start=2099-01-12T10:00&pickup_end=2099-01-12T12:00') == *"notice=Stop"* ]] &&
 	pass "adds a stop" || fail "add stop failed"
+# The pages render in the container (JSX compiled for Hono, whatever the working directory)
+runs_page=$(curl -s -w '\n%{http_code}' "$ADMIN/runs")
+[[ $runs_page == *"<h1>Delivery runs</h1>"*"E2E run"* && $runs_page == *$'\n200' ]] && pass "renders the runs page" ||
+	fail "runs page: ${runs_page: -300}"
+run_page=$(curl -s -w '\n%{http_code}' "$ADMIN$run_path")
+[[ $run_page == *"Bushwick"*"Maria Hernandez Park"* && $run_page == *$'\n200' ]] && pass "renders the run page with its stop" ||
+	fail "run page: ${run_page: -300}"
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$ADMIN/runs" -H 'origin: https://evil.example' --data 'name=x')
 [[ $code == 403 ]] && pass "refuses a form posted from another site" || fail "cross-site post returned $code"
 [[ $(curl -s "$ADMIN$run_path/menu" -o /dev/null -w '%{redirect_url}') == *"Square+isn"* ]] &&

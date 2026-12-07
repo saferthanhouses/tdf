@@ -65,12 +65,23 @@ The DigitalOcean resources, the GitHub settings the restore test needs, and `/op
 ```sh
 cd infra/terraform
 cp terraform.tfvars.example terraform.tfvars    # fill it in
-export TF_VAR_state_passphrase=... DIGITALOCEAN_TOKEN=... GITHUB_TOKEN=... \
-       SPACES_ACCESS_KEY_ID=... SPACES_SECRET_ACCESS_KEY=...
-tofu init
-tofu plan          # review it
-tofu apply
+./secrets.sh init  # once: the five credentials below, encrypted with a passphrase (brew install age)
+./tofu.sh init
+./tofu.sh plan     # review it
+./tofu.sh apply
 ```
+
+**The credentials OpenTofu needs** are read from the environment on every run, never from the state: OpenTofu doesn't store provider credentials. So `secrets.sh` keeps them in one age-encrypted, gitignored file, `infra/terraform/secrets.env.age`:
+
+- `TF_VAR_state_passphrase`
+- `DIGITALOCEAN_TOKEN`
+- `SPACES_ACCESS_KEY_ID` and `SPACES_SECRET_ACCESS_KEY`
+- `GITHUB_TOKEN`
+
+`./tofu.sh` asks for the file's passphrase and passes the credentials to that one `tofu` run only; they never sit in your shell or a plaintext file. Keep the passphrase in your password manager.
+
+- `./secrets.sh edit` changes or rotates a credential.
+- `./secrets.sh run -- <command>` gives any other command the credentials, e.g. `./secrets.sh run -- ./bootstrap.sh --admin <host>`. bootstrap.sh reads the Droplet's IP with `tofu output`, which needs the state passphrase.
 
 This creates:
 - **DigitalOcean:** the VPC, the Droplet (no `user_data`), the unformatted Block Volume, the Cloud Firewall, the backup bucket (another region, versioned) and the dumps bucket (expiring), three Spaces keys scoped to one bucket each, and disk/CPU/memory alerts (to `alert_email` and/or `alert_slack`, if set).
@@ -90,7 +101,7 @@ The volume and the backup bucket refuse to be destroyed by OpenTofu.
 
 barnbooks is then at `https://barnbooks.<your-tailnet>.ts.net` and the farm admin at `https://farm-admin.<your-tailnet>.ts.net` on your devices, and farm-site at `farm_site_domain`. The first request to a private app can take 10–20 seconds while its certificate is issued.
 
-**Changing settings later:** edit `terraform.tfvars`, `tofu apply`, then `./bootstrap.sh --admin <host>` to copy the new `.env` and re-run provision.sh. Running containers keep their old settings until recreated: run `sudo platform-compose up -d` on the Droplet, which recreates only the services whose settings changed.
+**Changing settings later:** edit `terraform.tfvars`, `./tofu.sh apply`, then `./secrets.sh run -- ./bootstrap.sh --admin <host>` to copy the new `.env` and re-run provision.sh. Running containers keep their old settings until recreated: run `sudo platform-compose up -d` on the Droplet, which recreates only the services whose settings changed.
 
 **Keep safe:**
 - the state passphrase, and a backup of `terraform.tfstate`: it holds every generated secret, encrypted;
@@ -115,12 +126,10 @@ Problems hit on the first real apply, and their fixes. The variable checks catch
   - **The volume's `prevent_destroy` blocks the move.** If it has never held data, comment out `prevent_destroy` on `digitalocean_volume.pgdata`, apply, then `git checkout droplet.tf`.
 - **`email is not verified`.** Alert emails must belong to a verified DigitalOcean user: your login email, or a team member who has accepted an invitation. A team contact email isn't enough. Use `alert_slack` instead, or leave both empty for now.
 - **SSH times out.** `admin_cidrs` must contain your current IP (`curl -4 ifconfig.me`). Home IPs change, so update it and re-apply when SSH stops working.
-- **"Failed to request input from user for variable var.state_passphrase".** Every `tofu` command reads the encrypted state, including `tofu state rm`. Export the passphrase in that terminal:
-  ```sh
-  read -rs TF_VAR_state_passphrase && export TF_VAR_state_passphrase
-  ```
+- **"Failed to request input from user for variable var.state_passphrase".** Every `tofu` command reads the encrypted state, including `tofu state rm`. Run it through `./tofu.sh` (e.g. `./tofu.sh state rm …`), which supplies the passphrase from `secrets.env.age`.
+- **DigitalOcean `401 Unable to authenticate you`, or "Spaces credentials not configured".** Plain `tofu` was run without the credentials, or one has expired. Use `./tofu.sh`, and rotate the expired value with `./secrets.sh edit`.
 - **GitHub `401 Bad credentials` or `403 Resource not accessible`.**
-  - `GITHUB_TOKEN` must be exported in the same shell.
+  - `GITHUB_TOKEN` must be set: in `secrets.env.age`, used by `./tofu.sh`.
   - With no `GITHUB_TOKEN`, the provider falls back to the `gh` CLI's token, so `unset GH_TOKEN` if that one is stale.
   - The token needs Administration, Secrets and Variables (read and write) on this repository.
 - **Restore test fails at "Create Droplet" with `You are missing the required permissions …`.** The restore-test token needs all of `droplet:create`, `droplet:read`, `droplet:delete`, `ssh_key:read`, `tag:create`, `tag:read`. Create a new token with them, set `restore_test_do_token`, and `tofu apply` (this only updates the `DO_TOKEN` Actions secret). Then re-run the workflow.
@@ -187,6 +196,7 @@ Each refuses to run if any text, JSON or array column in a table isn't on its re
 
 ```sh
 infra/platform/test/e2e.sh                     # the whole stack locally, with an S3 gateway standing in for Spaces
+infra/terraform/tests/secrets.test.sh          # secrets.sh and tofu.sh against a throwaway encrypted file (needs age; expect types the passphrases)
 infra/postgres/test/test-sanitize.sh           # sanitize/barnbooks.sql on a throwaway copy of the dev database
 infra/postgres/test/test-restore-dev-db.sh     # restore-dev-db.sh against throwaway Postgres 16/18 and an S3 stand-in
 infra/postgres/test/test-backup-freshness.sh   # freshness check against stand-in commands

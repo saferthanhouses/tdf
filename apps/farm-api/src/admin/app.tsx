@@ -1,3 +1,6 @@
+/** @jsxRuntime automatic @jsxImportSource hono/jsx */
+// Hono JSX, set here as well as in tsconfig: tsx reads the tsconfig in the working directory, so
+// in the container (run from /app) the tsconfig setting alone is missed.
 // The farm admin: runs, stops and opening ordering. Served by admin.ts on its own port, in its own
 // container on a private network with the Tailscale sidecar, so it's reachable only from the tailnet
 // (see infra/platform/compose.yaml). There is no login: Tailscale is the access control.

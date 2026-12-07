@@ -1,3 +1,6 @@
+/** @jsxRuntime automatic @jsxImportSource hono/jsx */
+// Hono JSX, set here as well as in tsconfig: tsx reads the tsconfig in the working directory, so
+// in the container (run from /app) the tsconfig setting alone is missed.
 // The admin over HTTP against a real (throwaway) database, with the snapshot fixture as Square.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
