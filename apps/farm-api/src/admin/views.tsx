@@ -14,7 +14,8 @@ type Stop = Selectable<StopTable>
 type MenuItem = Selectable<RunMenuItemTable>
 
 export const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`
-const dollarsInput = (cents: number | undefined) => (cents === undefined ? '' : (cents / 100).toFixed(2))
+const dollarsInput = (cents: number | undefined) =>
+	cents === undefined ? '' : (cents / 100).toFixed(2)
 
 const style = `
 :root { color-scheme: light dark; --muted: #777; --line: #ccc5; --accent: #9a4a1c; }
@@ -36,7 +37,13 @@ ul.plain { list-style: none; margin: 0; padding: 0; } .bad { color: #b03030; fon
 @media print { header, form, .no-print { display: none; } }
 `
 
-export function Layout(props: { title: string; user?: string; notice?: string; error?: string; children: Child }) {
+export function Layout(props: {
+	title: string
+	user?: string
+	notice?: string
+	error?: string
+	children: Child
+}) {
 	return (
 		<html lang="en">
 			<head>
@@ -63,11 +70,23 @@ function RunFields(props: { run?: Run; defaultDepositCents?: number }) {
 		<>
 			<label>
 				<span>Name</span>
-				<input type="text" name="name" required maxlength={255} value={props.run?.name ?? ''} placeholder="January run" />
+				<input
+					type="text"
+					name="name"
+					required
+					maxlength={255}
+					value={props.run?.name ?? ''}
+					placeholder="January run"
+				/>
 			</label>
 			<label>
 				<span>Order deadline</span>
-				<input type="datetime-local" name="order_deadline" required value={props.run ? toNyInput(props.run.order_deadline) : ''} />{' '}
+				<input
+					type="datetime-local"
+					name="order_deadline"
+					required
+					value={props.run ? toNyInput(props.run.order_deadline) : ''}
+				/>{' '}
 				<span class="muted">New York time</span>
 			</label>
 			<label>
@@ -145,32 +164,69 @@ function StopFields(props: { stop?: Stop }) {
 		<>
 			<label>
 				<span>Name</span>
-				<input type="text" name="name" required maxlength={255} value={props.stop?.name ?? ''} placeholder="Bushwick" />
+				<input
+					type="text"
+					name="name"
+					required
+					maxlength={255}
+					value={props.stop?.name ?? ''}
+					placeholder="Bushwick"
+				/>
 			</label>
 			<label>
 				<span>Address</span>
-				<input type="text" name="address" required maxlength={500} value={props.stop?.address ?? ''} />
+				<input
+					type="text"
+					name="address"
+					required
+					maxlength={500}
+					value={props.stop?.address ?? ''}
+				/>
 			</label>
 			<label>
 				<span>Pickup from</span>
-				<input type="datetime-local" name="pickup_start" required value={props.stop ? toNyInput(props.stop.pickup_start) : ''} />
+				<input
+					type="datetime-local"
+					name="pickup_start"
+					required
+					value={props.stop ? toNyInput(props.stop.pickup_start) : ''}
+				/>
 			</label>
 			<label>
 				<span>Pickup until</span>
-				<input type="datetime-local" name="pickup_end" required value={props.stop ? toNyInput(props.stop.pickup_end) : ''} />{' '}
+				<input
+					type="datetime-local"
+					name="pickup_end"
+					required
+					value={props.stop ? toNyInput(props.stop.pickup_end) : ''}
+				/>{' '}
 				<span class="muted">New York time</span>
 			</label>
 		</>
 	)
 }
 
-export function priceText(m: Pick<MenuItem, 'pricing' | 'unit_price_cents' | 'avg_weight_lb' | 'est_price_cents'>) {
+export function priceText(
+	m: Pick<MenuItem, 'pricing' | 'unit_price_cents' | 'avg_weight_lb' | 'est_price_cents'>,
+) {
 	return m.pricing === 'per_lb'
 		? `~${dollars(m.est_price_cents)} (about ${m.avg_weight_lb} lb at ${dollars(m.unit_price_cents)}/lb)`
 		: dollars(m.est_price_cents)
 }
 
-function MenuTable(props: { rows: Pick<MenuItem, 'item_name' | 'variation_name' | 'pricing' | 'unit_price_cents' | 'avg_weight_lb' | 'est_price_cents' | 'max_qty' | 'sold_out'>[] }) {
+function MenuTable(props: {
+	rows: Pick<
+		MenuItem,
+		| 'item_name'
+		| 'variation_name'
+		| 'pricing'
+		| 'unit_price_cents'
+		| 'avg_weight_lb'
+		| 'est_price_cents'
+		| 'max_qty'
+		| 'sold_out'
+	>[]
+}) {
 	return (
 		<table>
 			<thead>
@@ -211,7 +267,8 @@ export function RunPage(props: { run: RunDetail }) {
 				{run.name} <span class="status">{run.status}</span>
 			</h1>
 			<p>
-				Order by <strong>{formatNy(run.order_deadline)}</strong> · deposit and minimum {dollars(run.deposit_cents)}
+				Order by <strong>{formatNy(run.order_deadline)}</strong> · deposit and minimum{' '}
+				{dollars(run.deposit_cents)}
 				{run.opened_at && ` · opened ${formatNy(run.opened_at)}`}
 			</p>
 			{!draft && (
@@ -259,7 +316,12 @@ export function RunPage(props: { run: RunDetail }) {
 										</form>{' '}
 										<form class="inline" method="post" action={`${base}/stops/${s.id}/move`}>
 											<input type="hidden" name="direction" value="down" />
-											<button class="quiet" type="submit" disabled={i === stops.length - 1} title="Move down">
+											<button
+												class="quiet"
+												type="submit"
+												disabled={i === stops.length - 1}
+												title="Move down"
+											>
 												↓
 											</button>
 										</form>{' '}
@@ -304,7 +366,8 @@ export function RunPage(props: { run: RunDetail }) {
 						</a>
 					) : (
 						<span class="muted">
-							Frozen: this run has {orderCount} order{orderCount === 1 ? '' : 's'}. Only sold-out status changes now.
+							Frozen: this run has {orderCount} order{orderCount === 1 ? '' : 's'}. Only sold-out
+							status changes now.
 						</span>
 					)}
 				</p>
@@ -341,7 +404,12 @@ const toTableRow = (r: MenuRow) => ({
 	sold_out: r.soldOut,
 })
 
-export function MenuPreviewPage(props: { run: Run; rows: MenuRow[]; excluded: Excluded[]; fingerprint: string }) {
+export function MenuPreviewPage(props: {
+	run: Run
+	rows: MenuRow[]
+	excluded: Excluded[]
+	fingerprint: string
+}) {
 	const base = `/runs/${props.run.id}`
 	const refresh = props.run.status === 'open'
 	return (
@@ -351,15 +419,21 @@ export function MenuPreviewPage(props: { run: Run; rows: MenuRow[]; excluded: Ex
 			</p>
 			<h1>{refresh ? 'Refresh the menu' : 'Open ordering'}</h1>
 			<p>
-				From Square just now: <strong>{props.rows.length}</strong> variation{props.rows.length === 1 ? '' : 's'} on the menu
+				From Square just now: <strong>{props.rows.length}</strong> variation
+				{props.rows.length === 1 ? '' : 's'} on the menu
 				{props.excluded.length > 0 && (
 					<>
-						, <strong>{props.excluded.length}</strong> marked for online ordering but left out (below)
+						, <strong>{props.excluded.length}</strong> marked for online ordering but left out
+						(below)
 					</>
 				)}
 				.
 			</p>
-			{props.rows.length ? <MenuTable rows={props.rows.map(toTableRow)} /> : <p class="muted">Nothing is available to order online.</p>}
+			{props.rows.length ? (
+				<MenuTable rows={props.rows.map(toTableRow)} />
+			) : (
+				<p class="muted">Nothing is available to order online.</p>
+			)}
 
 			{props.excluded.length > 0 && (
 				<>
