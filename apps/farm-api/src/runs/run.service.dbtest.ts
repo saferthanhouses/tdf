@@ -108,6 +108,24 @@ test('stops: added in order, edited, reordered and deleted', async () => {
 	assert.deepEqual(await names(), ['C', 'B2'])
 })
 
+test('stop instructions: optional, trimmed, and cleared when blank', async () => {
+	const runId = await createRun(db(), {
+		name: 'Notes',
+		orderDeadline: deadline,
+		depositCents: 2500,
+	})
+	const stop = { name: 'A', address: '1 A St', ...window(12) }
+	const id = await addStop(db(), runId, { ...stop, instructions: '  North gate\nWhite van  ' })
+	const instructions = async () => (await getRun(db(), runId))!.stops[0]!.instructions
+	assert.equal(await instructions(), 'North gate\nWhite van')
+	await updateStop(db(), runId, id, { ...stop, instructions: '   ' })
+	assert.equal(await instructions(), null)
+	await assert.rejects(
+		updateStop(db(), runId, id, { ...stop, instructions: 'x'.repeat(1001) }),
+		/under 1000 characters/,
+	)
+})
+
 test("a stop's pickup window must end after it starts", async () => {
 	const runId = await createRun(db(), {
 		name: 'Window',

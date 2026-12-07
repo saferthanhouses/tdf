@@ -13,6 +13,7 @@ export const toRunValues = (input: RunInput) => ({
 export const toStopValues = (input: StopInput) => ({
 	name: input.name.trim(),
 	address: input.address.trim(),
+	instructions: input.instructions?.trim() || null,
 	pickup_start: input.pickupStart,
 	pickup_end: input.pickupEnd,
 })

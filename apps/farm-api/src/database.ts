@@ -38,6 +38,7 @@ export interface StopTable {
 	run_id: number
 	name: string
 	address: string
+	instructions: string | null // for customers, with the address
 	pickup_start: Date
 	pickup_end: Date
 	sort: ColumnType<number, number | undefined, number>

@@ -25,7 +25,7 @@ DECLARE
 		-- safe: a path on the farm site
 		'subscriber.source',
 		-- safe: business data (run and stop names, public pickup addresses) and Square catalog copies
-		'delivery_runs.name', 'stops.name', 'stops.address',
+		'delivery_runs.name', 'stops.name', 'stops.address', 'stops.instructions',
 		'run_menu_items.square_item_id', 'run_menu_items.square_variation_id', 'run_menu_items.item_name',
 		'run_menu_items.variation_name', 'run_menu_items.description', 'run_menu_items.image_urls',
 		-- safe: order identifiers (idempotency_key is a random UUID from the browser) and what was ordered

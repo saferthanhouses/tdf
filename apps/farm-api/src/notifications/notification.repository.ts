@@ -256,6 +256,7 @@ export async function findOrderForMessage(db: Db, orderId: string) {
 			'r.order_deadline',
 			's.name as stop_name',
 			's.address',
+			's.instructions',
 			's.pickup_start',
 			's.pickup_end',
 		])

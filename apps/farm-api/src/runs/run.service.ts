@@ -3,7 +3,7 @@
 import type { Kysely } from 'kysely'
 import type { Database, RunStatus } from '../database.js'
 import type { MenuRow } from '../menu/snapshot.js'
-import type { RunInput, StopInput } from './run.dto.js'
+import { MAX_INSTRUCTIONS, type RunInput, type StopInput } from './run.dto.js'
 import { toMenuItemRows, toRunValues, toStopValues } from './run.mapper.js'
 import * as repo from './run.repository.js'
 
@@ -21,6 +21,7 @@ const ERRORS = {
 	deadlineInPast: 'The run is open, so the order deadline must be in the future',
 	stopName: 'Give the stop a name',
 	address: 'Give the stop an address',
+	instructions: `Keep the instructions under ${MAX_INSTRUCTIONS} characters`,
 	window: 'The pickup window must end after it starts',
 	hasOrders: 'This run already has orders, so its menu is frozen',
 	deadlinePassed: 'The order deadline has passed: change it before opening',
@@ -82,6 +83,9 @@ function validateRun(input: RunInput) {
 function validateStop(input: StopInput) {
 	if (!input.name.trim()) throw new RunError(ERRORS.stopName)
 	if (!input.address.trim()) throw new RunError(ERRORS.address)
+	if ((input.instructions?.length ?? 0) > MAX_INSTRUCTIONS) {
+		throw new RunError(ERRORS.instructions)
+	}
 	if (input.pickupEnd <= input.pickupStart) throw new RunError(ERRORS.window)
 }
 

@@ -6,6 +6,7 @@ import type { Child } from 'hono/jsx'
 import type { Selectable } from 'kysely'
 import type { DeliveryRunTable, RunMenuItemTable, StopTable } from '../database.js'
 import type { Excluded, MenuRow } from '../menu/snapshot.js'
+import { MAX_INSTRUCTIONS } from '../runs/run.dto.js'
 import type { RunDetail } from '../runs/run.service.js'
 import { formatNy, formatWindow, toNyInput } from '../time.js'
 
@@ -33,7 +34,7 @@ button.quiet { background: transparent; color: inherit; border-color: var(--line
 .muted { color: var(--muted); } .notice, .error { padding: .5rem .75rem; border-radius: 4px; margin: 1rem 0; }
 .notice { background: #2a7a3b22; } .error { background: #b0303022; }
 .status { font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; padding: .1rem .4rem; border: 1px solid var(--line); border-radius: 4px; }
-ul.plain { list-style: none; margin: 0; padding: 0; } .bad { color: #b03030; font-weight: 600; }
+ul.plain { list-style: none; margin: 0; padding: 0; } .lines { white-space: pre-line; } label span, label textarea { vertical-align: top; } .bad { color: #b03030; font-weight: 600; }
 @media print { header, form, .no-print { display: none; } }
 `
 
@@ -188,6 +189,18 @@ function StopFields(props: { stop?: Stop }) {
 					maxlength={500}
 					value={props.stop?.address ?? ''}
 				/>
+			</label>
+			<label>
+				<span>Instructions</span>
+				<textarea
+					name="instructions"
+					rows={3}
+					maxlength={MAX_INSTRUCTIONS}
+					placeholder="Optional: where exactly to find us, e.g. by the north gate, look for the white van"
+				>
+					{props.stop?.instructions ?? ''}
+				</textarea>{' '}
+				<span class="muted">shown to customers with the address</span>
 			</label>
 			<label>
 				<span>Pickup from</span>
@@ -361,7 +374,10 @@ export function RunPage(props: { run: RunDetail }) {
 						{stops.map((s, i) => (
 							<tr>
 								<td>{s.name}</td>
-								<td>{s.address}</td>
+								<td>
+									{s.address}
+									{s.instructions && <div class="muted lines">{s.instructions}</div>}
+								</td>
 								<td>{formatWindow(s.pickup_start, s.pickup_end)}</td>
 								{!draft && <td>{s.orderCount}</td>}
 								{actions && (

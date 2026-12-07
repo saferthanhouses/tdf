@@ -82,11 +82,16 @@ function htmlEmail(heading: string, sections: string[]) {
 	].join('')
 }
 
+// Escaped, with the instructions' line breaks kept
+const htmlLines = (text: string) => escapeHtml(text).replace(/\n/g, '<br>')
+
 function pickupHtml(order: OrderForMessage) {
-	return paragraph(
-		`<strong>Pickup</strong><br>${escapeHtml(order.stop_name)}<br>${escapeHtml(order.address)}<br>` +
-			escapeHtml(pickupText(order)),
-	)
+	const lines = [order.stop_name, order.address, pickupText(order), order.instructions]
+	const body = lines
+		.filter(l => l)
+		.map(l => htmlLines(l!))
+		.join('<br>')
+	return paragraph(`<strong>Pickup</strong><br>${body}`)
 }
 
 function orderTableHtml(order: OrderForMessage) {
@@ -109,7 +114,8 @@ function orderTableHtml(order: OrderForMessage) {
 const textBlock = (lines: (string | false)[]) => lines.filter(l => l !== false).join('\n')
 
 function pickupLines(order: OrderForMessage) {
-	return ['Pickup', order.stop_name, order.address, pickupText(order)]
+	const instructions = order.instructions ? [order.instructions] : []
+	return ['Pickup', order.stop_name, order.address, pickupText(order), ...instructions]
 }
 
 function orderLines(order: OrderForMessage) {
@@ -137,7 +143,9 @@ export function toConfirmationEmail(order: OrderForMessage): EmailMessage {
 		end: order.pickup_end,
 		summary: `Pick up ${FARM_NAME} order #${order.short_code}`,
 		location: `${order.stop_name}, ${order.address}`,
-		description: `Order #${order.short_code}. ${DEPOSIT_TEXT}`,
+		description: [`Order #${order.short_code}.`, order.instructions, DEPOSIT_TEXT]
+			.filter(Boolean)
+			.join('\n'),
 	})
 
 	return {

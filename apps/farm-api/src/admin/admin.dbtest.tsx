@@ -65,6 +65,23 @@ test('create a run in New York time, add a stop, see them on the run page', asyn
 	assert.equal(run.order_deadline.toISOString(), '2026-12-11T01:00:00.000Z') // 8pm EST
 })
 
+test('stop instructions: entered in the form, shown under the address, kept on edit', async () => {
+	const runPath = await newRunWithStop()
+	const stopId = /stops\/(\d+)\/edit/.exec(await (await get(runPath)).text())![1]!
+	const saved = await post(`${runPath}/stops/${stopId}`, {
+		name: 'Bushwick',
+		address: 'Maria Hernandez Park',
+		instructions: 'North gate <b>\r\nWhite van',
+		pickup_start: '2026-12-12T10:00',
+		pickup_end: '2026-12-12T12:00',
+	})
+	assert.match(location(saved), /notice=Stop\+saved/)
+	const page = await (await get(runPath)).text()
+	assert.ok(page.includes('<div class="muted lines">North gate &lt;b&gt;\nWhite van</div>'), page)
+	const edit = await (await get(`${runPath}/stops/${stopId}/edit`)).text()
+	assert.match(edit, /<textarea name="instructions"[^>]*>North gate &lt;b&gt;\nWhite van<\/textarea>/)
+})
+
 test('bad input comes back as a message, not an error page', async () => {
 	const res = await post('/runs', { name: 'X', order_deadline: 'soon', deposit: '25' })
 	assert.equal(res.status, 303)

@@ -4,6 +4,8 @@ import { z } from 'zod'
 import { fromNyInput } from '../time.js'
 
 const DEPOSIT_FORMAT = 'Enter the deposit in dollars, e.g. 25'
+export const MAX_INSTRUCTIONS = 1000
+const INSTRUCTIONS_TOO_LONG = `Keep the instructions under ${MAX_INSTRUCTIONS} characters`
 
 // "2026-12-10T18:00" in New York -> the instant
 const nyTime = (label: string) =>
@@ -42,15 +44,26 @@ export const stopForm = z
 	.object({
 		name: z.string().default(''),
 		address: z.string().default(''),
+		// Optional: blank is none. Line breaks are kept (shown as lines to customers).
+		instructions: z
+			.string()
+			.default('')
+			.transform(s => s.replace(/\r\n?/g, '\n').trim())
+			.pipe(z.string().max(MAX_INSTRUCTIONS, INSTRUCTIONS_TOO_LONG))
+			.transform(s => s || null),
 		pickup_start: nyTime('pickup start'),
 		pickup_end: nyTime('pickup end'),
 	})
 	.transform(f => ({
 		name: f.name,
 		address: f.address,
+		instructions: f.instructions,
 		pickupStart: f.pickup_start,
 		pickupEnd: f.pickup_end,
 	}))
-export type StopInput = z.output<typeof stopForm>
+// Instructions are optional for callers other than the form
+export type StopInput = Omit<z.output<typeof stopForm>, 'instructions'> & {
+	instructions?: string | null
+}
 
 export const moveForm = z.object({ direction: z.enum(['up', 'down']).catch('down') })
