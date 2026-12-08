@@ -71,25 +71,28 @@ const STEPS = [
 
   /* The bar: four numbered counters on a thin line, a box under each */
   .steps {
-    --dot: 2.75rem;
+    --dot: 2.25rem;
     --line: 2px;
+    --gap: var(--space-3);
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: var(--space-3);
+    gap: var(--gap);
     list-style: none;
     margin: 0;
     padding: 0;
     position: relative;
   }
-  .steps::before {
+  /* The line: one segment from each counter to the next. Not one line behind them all: the
+     counters are see-through, so it would show inside them. */
+  .step:not(:last-child)::after {
     content: "";
     position: absolute;
     top: calc(var(--dot) / 2 - var(--line) / 2);
-    left: 12.5%;
-    right: 12.5%;
+    left: calc(50% + var(--dot) / 2);
+    width: calc(100% + var(--gap) - var(--dot));
     height: var(--line);
-    background: var(--color-primary);
-    opacity: 0.45;
+    background: var(--color-highlight);
+    opacity: 0.5;
   }
   /* A column: the dot, then a box that grows, so every box starts and ends level */
   .step {
@@ -99,18 +102,18 @@ const STEPS = [
     gap: var(--space-3);
     position: relative;
   }
-  /* Outlined: a coloured ring and number, filled with the section's colour so the line stops at it */
+  /* Outlined: a ring and number in the highlight colour, see-through inside */
   .num {
     display: grid;
     place-items: center;
     width: var(--dot);
     height: var(--dot);
     border-radius: 50%;
-    border: 2px solid var(--color-primary);
-    background: var(--color-surface-alt, var(--color-surface));
-    color: var(--color-primary);
+    border: 2px solid var(--color-highlight);
+    background: transparent;
+    color: var(--color-highlight);
     font-family: var(--font-display);
-    font-size: 1.35rem;
+    font-size: 1.1rem;
     line-height: 1;
     position: relative;
   }
@@ -119,31 +122,34 @@ const STEPS = [
     width: 100%;
     padding: var(--space-3) var(--space-4) var(--space-4);
     border: 1px solid var(--color-border);
-    border-top: 2px solid var(--color-primary);
     border-radius: var(--radius);
     background: var(--color-bg);
     text-align: center;
   }
-  .card h3 { font-size: 1.15rem; text-transform: uppercase; letter-spacing: 0.02em; margin-bottom: var(--space-2); }
-  .card p { margin: 0; color: var(--color-text-muted); }
+  .card h3 {
+    font-size: 1.3rem;
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.25em;
+    margin-bottom: var(--space-2);
+  }
+  .card p { margin: 0; font-size: var(--text-sm); color: var(--color-text-muted); }
 
   /* Phones: a vertical timeline */
   @media (max-width: 760px) {
-    .steps { --dot: 2.25rem; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
-    /* One line per gap, from each dot down to the next, so it stops at the last dot */
-    .steps::before { display: none; }
+    .steps { --dot: 2rem; grid-template-columns: minmax(0, 1fr); }
+    /* Vertical: from each counter down to the next */
     .step:not(:last-child)::after {
-      content: "";
-      position: absolute;
       top: var(--dot);
-      bottom: calc(-1 * var(--space-3));
+      bottom: calc(-1 * var(--gap));
       left: calc(var(--dot) / 2 - var(--line) / 2);
+      height: auto;
       width: var(--line);
-      background: var(--color-primary);
-      opacity: 0.45;
     }
     .step { display: grid; grid-template-columns: var(--dot) minmax(0, 1fr); justify-items: start; align-items: start; }
-    .num { font-size: 1.1rem; }
+    .num { font-size: 1rem; }
     .card { text-align: left; }
   }
 </style>
