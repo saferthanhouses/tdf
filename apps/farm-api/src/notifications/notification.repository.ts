@@ -165,6 +165,32 @@ export async function findRunTotals(db: Db, runIds: number[], asOf: Date) {
 
 export type RunTotalsRows = Awaited<ReturnType<typeof findRunTotals>>
 
+// Farm updates subscribers who signed up in [from, to) and were still subscribed at `to` (so a
+// retried summary is the same email). Re-subscribing keeps the first signup date, so someone coming
+// back isn't new.
+export const findSubscribersBetween = (db: Db, from: Date, to: Date) =>
+	db
+		.selectFrom('subscriber')
+		.select(['email', 'source', 'created_at'])
+		.where('created_at', '>=', from)
+		.where('created_at', '<', to)
+		.where(eb => eb.or([eb('unsubscribed_at', 'is', null), eb('unsubscribed_at', '>=', to)]))
+		.orderBy('created_at')
+		.execute()
+
+export type NewSubscriberRow = Awaited<ReturnType<typeof findSubscribersBetween>>[number]
+
+// How many were subscribed at `at`
+export async function countSubscribersAt(db: Db, at: Date) {
+	const row = await db
+		.selectFrom('subscriber')
+		.select(eb => eb.fn.countAll<string>().as('count'))
+		.where('created_at', '<', at)
+		.where(eb => eb.or([eb('unsubscribed_at', 'is', null), eb('unsubscribed_at', '>=', at)]))
+		.executeTakeFirstOrThrow()
+	return Number(row.count)
+}
+
 // The lines of these orders (for the summary's list of new orders)
 export async function findLinesOf(db: Db, orderIds: string[]) {
 	if (!orderIds.length) return []

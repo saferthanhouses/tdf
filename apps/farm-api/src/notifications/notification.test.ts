@@ -256,6 +256,8 @@ const placedRow = (overrides: Partial<PlacedOrderRow>): PlacedOrderRow => ({
 const summaryData = {
 	to: 'orders@example.com',
 	until: new Date('2026-12-11T02:00:00Z'),
+	subscribers: [],
+	listSize: 40,
 	placed: [
 		placedRow({}),
 		placedRow({ id: 'o2', short_code: 'DEF567', name: 'Lee <b>', status: 'failed' }),
@@ -336,6 +338,47 @@ test("daily summary: the day's orders, what didn't go through, and the run's tot
 	assert.ok(message.html.includes('Lee &lt;b&gt;') && !message.html.includes('Lee <b>'))
 	assert.ok(message.html.includes('<meta charset="utf-8">'))
 	assert.deepEqual(toDailySummaryEmail(summaryData), message, 'the same every time')
+	assert.ok(!message.text.includes('subscriber'), 'no subscribers section without new ones')
+})
+
+const newSubscribers = [
+	{ email: 'jo@example.com', source: '/markets', created_at: new Date('2026-12-10T15:00:00Z') },
+	{ email: 'kim<x>@example.com', source: null, created_at: new Date('2026-12-10T18:00:00Z') },
+]
+
+test('daily summary: new farm updates subscribers, after the orders', () => {
+	const message = toDailySummaryEmail({ ...summaryData, subscribers: newSubscribers, listSize: 42 })
+	assert.equal(
+		message.subject,
+		"Orders for Thu, Dec 10: 2 new, 1 didn't go through, 2 new subscribers",
+	)
+	const text = message.text
+	for (const expected of [
+		'New farm updates subscribers (2):',
+		'- jo@example.com (from /markets)',
+		'- kim<x>@example.com',
+		'42 people on the list in all.',
+	]) {
+		assert.ok(text.includes(expected), `missing "${expected}"`)
+	}
+	assert.ok(text.indexOf('To prepare:') < text.indexOf('New farm updates subscribers'))
+	assert.ok(message.html.includes('kim&lt;x&gt;@example.com'))
+})
+
+test('daily summary: a day with only new subscribers is about them', () => {
+	const message = toDailySummaryEmail({
+		...summaryData,
+		placed: [],
+		lines: [],
+		totals: { orders: [], items: [] },
+		subscribers: newSubscribers.slice(0, 1),
+		listSize: 1,
+	})
+	assert.equal(message.subject, 'New subscribers for Thu, Dec 10: 1')
+	assert.ok(message.text.startsWith('New subscribers for Thu, Dec 10'))
+	assert.ok(message.text.includes('1 new farm updates subscriber in the 24 hours to 9pm.'))
+	assert.ok(message.text.includes('1 person on the list in all.'))
+	assert.ok(!message.text.includes('order'), 'nothing about orders')
 })
 
 test('retries back off from a minute, doubling, up to six hours', () => {

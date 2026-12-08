@@ -117,7 +117,7 @@ test('a quiet day: recorded as skipped, nothing sent', async () => {
 	await delivery.runOnce()
 	const quiet = await summary('2026-12-03')
 	assert.equal(quiet?.status, 'skipped')
-	assert.equal(quiet?.last_error, 'no orders or payment attempts that day')
+	assert.equal(quiet?.last_error, 'no orders, payment attempts or new subscribers that day')
 	assert.equal(fake.summaries.length, 0)
 })
 
@@ -199,4 +199,54 @@ test('email not set up: the summary is skipped', async () => {
 	const skipped = await summary('2026-12-20')
 	assert.equal(skipped?.status, 'skipped')
 	assert.equal(skipped?.last_error, "email isn't set up")
+})
+
+// Signs someone up, dated as the test needs (created_at is set by the database)
+async function subscriber(email: string, at: Date, unsubscribedAt: Date | null = null) {
+	await db()
+		.insertInto('subscriber')
+		.values({ email, source: '/markets', unsubscribed_at: unsubscribedAt })
+		.execute()
+	await sql`update subscriber set created_at = ${at} where email = ${email}`.execute(db())
+}
+
+test('a day with only new farm updates subscribers still gets a summary, about them', async () => {
+	// Thu Dec 24: Wed 9pm to Thu 9pm New York is Dec 24 02:00 to Dec 25 02:00 UTC
+	const day = '2026-12-24'
+	const at9pm = new Date('2026-12-25T02:00:00Z')
+	const thursday = new Date('2026-12-24T15:00:00Z')
+	await subscriber('old@example.com', new Date('2026-12-20T15:00:00Z'))
+	await subscriber('new@example.com', thursday)
+	await subscriber('gone@example.com', thursday, new Date('2026-12-24T20:00:00Z'))
+	await subscriber('later-gone@example.com', thursday)
+
+	let clock = at9pm
+	const fake = fakeEmail([
+		{ outcome: 'retry', detail: 'Resend HTTP 503' },
+		{ outcome: 'sent', providerId: 's2' },
+	])
+	const delivery = createMessageDelivery({ db: db(), ...fake, ownerEmail: OWNER, now: () => clock })
+	await delivery.runOnce()
+	assert.equal(fake.summaries.length, 1)
+	const first = fake.summaries[0]!
+	assert.equal(first.key, `summary-${day}`)
+	assert.equal(first.message.subject, 'New subscribers for Thu, Dec 24: 2')
+	const text = first.message.text
+	assert.ok(text.includes('- new@example.com (from /markets)'), text)
+	assert.ok(text.includes('- later-gone@example.com (from /markets)'), text)
+	assert.ok(!text.includes('- gone@example.com'), 'unsubscribed again before 9pm')
+	assert.ok(!text.includes('old@example.com'), "an earlier day's subscriber isn't new")
+	assert.ok(text.includes('3 people on the list in all.'), text)
+
+	// Unsubscribing after 9pm doesn't change the retried summary: same email, same key
+	await db()
+		.updateTable('subscriber')
+		.set({ unsubscribed_at: new Date(at9pm.getTime() + 60_000) })
+		.where('email', '=', 'later-gone@example.com')
+		.execute()
+	clock = new Date(at9pm.getTime() + 2 * 60_000)
+	await delivery.runOnce()
+	assert.equal(fake.summaries.length, 2)
+	assert.deepEqual(fake.summaries[1], first)
+	assert.equal((await summary(day))?.status, 'sent')
 })
