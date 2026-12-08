@@ -50,6 +50,7 @@ export interface RunMenuItemTable {
 	square_variation_id: string
 	item_name: string
 	variation_name: string
+	category: string | null
 	description: string | null
 	image_urls: ColumnType<string[], string, string> // jsonb; written as JSON text
 	pricing: MenuPricing

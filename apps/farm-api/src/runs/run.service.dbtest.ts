@@ -27,6 +27,7 @@ const row = (id: string, overrides: Partial<MenuRow> = {}): MenuRow => ({
 	squareVariationId: id,
 	itemName: `Item ${id}`,
 	variationName: 'Regular',
+	category: null,
 	description: null,
 	imageUrls: ['https://img.example/a.jpg'],
 	pricing: 'fixed',

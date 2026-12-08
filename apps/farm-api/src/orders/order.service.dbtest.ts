@@ -16,6 +16,7 @@ const row = (id: string, overrides: Partial<MenuRow> = {}): MenuRow => ({
 	squareVariationId: id,
 	itemName: `Item ${id}`,
 	variationName: 'Regular',
+	category: null,
 	description: null,
 	imageUrls: [],
 	pricing: 'fixed',
@@ -28,12 +29,13 @@ const row = (id: string, overrides: Partial<MenuRow> = {}): MenuRow => ({
 	...overrides,
 })
 const MENU = [
-	row('PIE', { maxQty: 4, sort: 0 }),
+	row('PIE', { maxQty: 4, category: 'Farm Kitchen', sort: 0 }),
 	row('LAMB', {
 		pricing: 'per_lb',
 		unitPriceCents: 1450,
 		avgWeightLb: 4.5,
 		estPriceCents: 6525,
+		category: 'Meat',
 		sort: 1,
 	}),
 	row('EGGS', { estPriceCents: 900, unitPriceCents: 900, soldOut: true, sort: 2 }),
@@ -138,7 +140,7 @@ test('no open run: nothing to show', async () => {
 	assert.deepEqual(await currentMenu(db(), now), { run: null })
 })
 
-test('one open run: its stops and menu, grouped by item, with display text', async () => {
+test('one open run: stops and menu, grouped by item, with categories and display text', async () => {
 	const { runId } = await openRunWith(day(10))
 	const { run } = await currentMenu(db(), now)
 	assert.equal(run?.id, runId)
@@ -149,14 +151,19 @@ test('one open run: its stops and menu, grouped by item, with display text', asy
 		[['Bushwick', 'Sat, Dec 12, 10:00 AM – 12:00 PM', null]],
 	)
 	assert.deepEqual(
-		run?.items.map(i => [i.name, i.variations.map(v => [v.id, v.priceText, v.maxQty, v.soldOut])]),
+		run?.items.map(i => [
+			i.name,
+			i.category,
+			i.variations.map(v => [v.id, v.priceText, v.maxQty, v.soldOut]),
+		]),
 		[
-			['Item PIE', [['PIE', '$15.00', 4, false]]],
+			['Item PIE', 'Farm Kitchen', [['PIE', '$15.00', 4, false]]],
 			[
 				'Item LAMB',
+				'Meat',
 				[['LAMB', '~$65.25 (about 4.5 lb at $14.50/lb), final price by weight', null, false]],
 			],
-			['Item EGGS', [['EGGS', '$9.00', null, true]]],
+			['Item EGGS', null, [['EGGS', '$9.00', null, true]]],
 		],
 	)
 })

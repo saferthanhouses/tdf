@@ -1,5 +1,5 @@
 {
-  "_comment": "Handwritten in the shape of GET /v2/catalog/list?types=ITEM,IMAGE,MEASUREMENT_UNIT. ONLINE is the Online orders location; MARKET is another. Definition IDs: ORDERABLE_DEF, MAXQTY_DEF, AVGWT_DEF.",
+  "_comment": "Handwritten in the shape of GET /v2/catalog/list?types=ITEM,IMAGE,MEASUREMENT_UNIT,CATEGORY. ONLINE is the Online orders location; MARKET is another. Definition IDs: ORDERABLE_DEF, MAXQTY_DEF, AVGWT_DEF.",
   "objects": [
     {
       "type": "ITEM", "id": "POTPIE", "present_at_all_locations": true,
@@ -8,7 +8,7 @@
         "max_qty": { "number_value": "10", "custom_attribute_definition_id": "MAXQTY_DEF" }
       },
       "item_data": {
-        "name": "Chicken Pot Pie", "description_plaintext": "  Our own birds, in a butter crust.  ", "image_ids": ["IMG_POTPIE", "IMG_MISSING"],
+        "name": "Chicken Pot Pie", "category_id": "CAT1", "description_plaintext": "  Our own birds, in a butter crust.  ", "image_ids": ["IMG_POTPIE", "IMG_MISSING"],
         "variations": [
           {
             "type": "ITEM_VARIATION", "id": "POTPIE_FAMILY", "present_at_all_locations": true,
@@ -25,7 +25,7 @@
     {
       "type": "ITEM", "id": "BROTH", "present_at_all_locations": true,
       "item_data": {
-        "name": "Bone Broth", "description": "Old description field only",
+        "name": "Bone Broth", "categories": [{ "id": "CAT1", "ordinal": 1 }], "description": "Old description field only",
         "variations": [
           {
             "type": "ITEM_VARIATION", "id": "BROTH_QUART", "present_at_all_locations": true,
@@ -52,7 +52,7 @@
         "sq0idp-OTHERAPP:avg_weight_lb": { "number_value": "4.5", "custom_attribute_definition_id": "AVGWT_DEF" }
       },
       "item_data": {
-        "name": "Leg of Lamb",
+        "name": "Leg of Lamb", "reporting_category": { "id": "CAT_MEAT" }, "categories": [{ "id": "CAT1" }, { "id": "CAT_MEAT" }],
         "variations": [
           {
             "type": "ITEM_VARIATION", "id": "LAMB_LEG", "present_at_all_locations": true,
@@ -96,7 +96,7 @@
       "type": "ITEM", "id": "EGGS", "present_at_all_locations": true,
       "custom_attribute_values": { "online_orderable": { "boolean_value": true, "custom_attribute_definition_id": "ORDERABLE_DEF" } },
       "item_data": {
-        "name": "Eggs",
+        "name": "Eggs", "categories": [{ "id": "CAT_GONE" }],
         "variations": [
           {
             "type": "ITEM_VARIATION", "id": "EGGS_ZERO", "present_at_all_locations": true,
@@ -168,6 +168,8 @@
     { "type": "IMAGE", "id": "IMG_POTPIE", "image_data": { "url": "https://items-images.example/potpie.jpg" } },
     { "type": "MEASUREMENT_UNIT", "id": "UNIT_LB", "measurement_unit_data": { "measurement_unit": { "weight_unit": "IMPERIAL_POUND", "type": "TYPE_WEIGHT" }, "precision": 2 } },
     { "type": "MEASUREMENT_UNIT", "id": "UNIT_OZ", "measurement_unit_data": { "measurement_unit": { "weight_unit": "IMPERIAL_WEIGHT_OUNCE", "type": "TYPE_WEIGHT" }, "precision": 1 } },
-    { "type": "CATEGORY", "id": "CAT1", "category_data": { "name": "Farm Kitchen" } }
+    { "type": "CATEGORY", "id": "CAT1", "category_data": { "name": "Farm Kitchen" } },
+    { "type": "CATEGORY", "id": "CAT_MEAT", "category_data": { "name": " Meat ", "category_type": "REGULAR_CATEGORY" } },
+    { "type": "CATEGORY", "id": "CAT_GONE", "is_deleted": true, "category_data": { "name": "Old category" } }
   ]
 }

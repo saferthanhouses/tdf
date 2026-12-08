@@ -27,6 +27,7 @@ const row: MenuRow = {
 	squareVariationId: 'PIE',
 	itemName: 'Pie',
 	variationName: 'Regular',
+	category: null,
 	description: null,
 	imageUrls: [],
 	pricing: 'fixed',

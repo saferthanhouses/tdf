@@ -21,7 +21,31 @@ export interface OrderRun {
   deadlineText: string;
   depositCents: number;
   stops: { id: number; name: string; address: string; instructions: string | null; pickupStart: string; pickupEnd: string; windowText: string }[];
-  items: { squareItemId: string; name: string; description: string | null; imageUrls: string[]; variations: OrderVariation[] }[];
+  items: OrderItem[];
+}
+
+export interface OrderItem {
+  squareItemId: string;
+  name: string;
+  category: string | null; // the Square category it's listed under; null: none
+  description: string | null;
+  imageUrls: string[];
+  variations: OrderVariation[];
+}
+
+// Items without a category, when others have one
+export const OTHER_CATEGORY = "Other";
+
+// The menu's items under their category headings, in the menu's order (farm-api sorts by category,
+// uncategorized last). null when no item has a category: the page then lists them without headings.
+export function itemsByCategory(items: OrderItem[]): { name: string; items: OrderItem[] }[] | null {
+  if (items.every(item => item.category === null)) return null;
+  const groups = new Map<string, OrderItem[]>();
+  for (const item of items) {
+    const name = item.category ?? OTHER_CATEGORY;
+    groups.set(name, [...(groups.get(name) ?? []), item]);
+  }
+  return [...groups].map(([name, grouped]) => ({ name, items: grouped }));
 }
 
 // Square's card form (Web Payments SDK): public values, from farm-api's settings

@@ -27,6 +27,7 @@ const menuRow = (id: string, overrides: Partial<MenuRow>): MenuRow => ({
 	squareVariationId: id,
 	itemName: id,
 	variationName: 'Regular',
+	category: null,
 	description: null,
 	imageUrls: [],
 	pricing: 'fixed',
