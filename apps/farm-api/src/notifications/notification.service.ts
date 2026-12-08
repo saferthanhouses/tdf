@@ -1,12 +1,21 @@
 // Emails about orders, through an outbox. Confirming an order queues the customer's confirmation in
-// the same transaction; reminders and the owner's daily summary are queued when they fall due. A
+// the same transaction, and closing a run queues the owner's pick list the same way; reminders and
+// the owner's daily summary are queued when they fall due. A
 // delivery loop sends what's owed, retrying with backoff. A slow or failing provider never fails an
 // order, and an email is never lost to a crash between "paid" and "sent".
 import type { Kysely } from 'kysely'
-import type { Database, OrderMessageKind } from '../database.js'
+import type { Database, OrderMessageKind, RunMessageKind } from '../database.js'
+import { toPickList } from '../orders/order.mapper.js'
+import * as orders from '../orders/order.repository.js'
 import { fromNyInput, nyDate, shiftDay } from '../time.js'
 import type { EmailMessage, SendEmail, SendResult } from './notification.dto.js'
-import { toConfirmationEmail, toDailySummaryEmail, toReminderEmail } from './notification.mapper.js'
+import {
+	toConfirmationEmail,
+	toDailySummaryEmail,
+	toNoOpenRunEmail,
+	toPickListEmail,
+	toReminderEmail,
+} from './notification.mapper.js'
 import * as repo from './notification.repository.js'
 import type { DeliveryTarget, OrderForMessage } from './notification.repository.js'
 
@@ -21,6 +30,8 @@ export const DELIVERY_INTERVAL_MS = 60_000
 const SUMMARY_TIME = '21:00'
 const NO_ACTIVITY = 'no orders or payment attempts that day'
 const EMAIL_NOT_SET_UP = "email isn't set up"
+const NO_SUCH_RUN = 'the run no longer exists'
+const RUN_OPEN_AGAIN = 'a run is taking orders again'
 
 // Retry after 1 minute, then 2, 4, 8… up to 6 hours: about a day and a half in all.
 export const retryDelayMs = (attempts: number) =>
@@ -29,6 +40,22 @@ export const retryDelayMs = (attempts: number) =>
 // What a newly confirmed order is owed. Call inside the transaction that confirms it.
 export const queueOrderConfirmation = (trx: Db, orderId: string, now: Date) =>
 	repo.queueMessages(trx, orderId, ['confirmation'], now)
+
+// What a run's closing owes the owner. Call inside the transaction that closes it.
+export const queueRunMessages = (trx: Db, runId: number, kinds: RunMessageKind[], now: Date) =>
+	repo.queueRunMessages(trx, runId, kinds, now)
+
+// The run's pick list, from the orders feature's queries and mapper (not its service, which
+// imports this one)
+export async function loadPickList(db: Db, runId: number) {
+	const run = (await orders.findRunById(db, runId))!
+	const [stops, placed] = await Promise.all([
+		orders.findStops(db, runId),
+		orders.findRunOrders(db, runId),
+	])
+	const ids = placed.map(o => o.id)
+	return toPickList(run, stops, placed, await orders.findLinesForOrders(db, runId, ids))
+}
 
 // Where each email for these orders got to
 export const messagesForOrders = (db: Db, orderIds: string[]) =>
@@ -51,7 +78,7 @@ export interface DeliveryDeps {
 	db: Db
 	// Null when email isn't set up: emails are skipped, not kept waiting
 	sendEmail: SendEmail | null
-	ownerEmail: string | null // where the daily summary goes
+	ownerEmail: string | null // where the daily summary and pick lists go
 	now?: () => Date
 }
 
@@ -157,6 +184,28 @@ export function createMessageDelivery({
 		return send(target, due.attempts, `summary for ${due.day}`, render, `summary-${due.day}`)
 	}
 
+	async function deliverRunMessage(due: {
+		run_id: number
+		kind: RunMessageKind
+		attempts: number
+	}) {
+		const target: DeliveryTarget = { table: 'run_messages', run_id: due.run_id, kind: due.kind }
+		const run = await repo.findRunForMessage(db, due.run_id)
+		// The warning is moot once a run is taking orders again
+		const moot = due.kind === 'no_open_run' && (await repo.hasOpenRun(db, now()))
+		const skip = !ownerEmail ? EMAIL_NOT_SET_UP : !run ? NO_SUCH_RUN : moot ? RUN_OPEN_AGAIN : null
+		if (skip) {
+			await repo.markClosed(db, target, 'skipped', skip)
+			return 'skipped'
+		}
+		const render = async () => {
+			if (due.kind === 'no_open_run') return toNoOpenRunEmail(run!, ownerEmail!)
+			return toPickListEmail(await loadPickList(db, due.run_id), ownerEmail!)
+		}
+		const label = `${due.kind} for run ${due.run_id}`
+		return send(target, due.attempts, label, render, `run-${due.run_id}-${due.kind}`)
+	}
+
 	// Yesterday's and today's summaries, once their 9pm has passed: pending if anything happened,
 	// otherwise recorded as skipped so the day isn't checked again. (Yesterday too, in case the
 	// server was down at 9pm.)
@@ -189,6 +238,9 @@ export function createMessageDelivery({
 		}
 		for (const due of await repo.findDueSummaries(db, now(), BATCH_SIZE)) {
 			report[await deliverSummary(due)]++
+		}
+		for (const due of await repo.findDueRunMessages(db, now(), BATCH_SIZE)) {
+			report[await deliverRunMessage(due)]++
 		}
 		return report
 	}

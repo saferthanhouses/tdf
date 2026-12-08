@@ -21,7 +21,7 @@ DECLARE
 		-- sanitized below
 		'subscriber.email', 'subscriber.unsubscribe_token',
 		'orders.name', 'orders.email', 'orders.phone', 'orders.square_payment_id',
-		'order_messages.last_error', 'daily_summaries.last_error',
+		'order_messages.last_error', 'daily_summaries.last_error', 'run_messages.last_error',
 		-- safe: a path on the farm site
 		'subscriber.source',
 		-- safe: business data (run and stop names, public pickup addresses) and Square catalog copies
@@ -33,6 +33,7 @@ DECLARE
 		'order_lines.order_id', 'order_lines.square_variation_id', 'order_lines.item_name', 'order_lines.variation_name',
 		-- safe: which order an email is about, and Resend's ID for it
 		'order_messages.order_id', 'order_messages.provider_id', 'daily_summaries.provider_id',
+		'run_messages.provider_id',
 		'kysely_migration.name', 'kysely_migration.timestamp', 'kysely_migration_lock.id'
 	];
 	unreviewed text;
@@ -67,6 +68,7 @@ SET name = 'Customer ' || short_code,
 -- A provider's error can quote the address it was sending to
 UPDATE order_messages SET last_error = NULL;
 UPDATE daily_summaries SET last_error = NULL;
+UPDATE run_messages SET last_error = NULL;
 
 -- 4. Query statistics can hold text from before the scrub.
 DO $$
@@ -88,7 +90,8 @@ BEGIN
 		RAISE EXCEPTION 'order rows were not sanitized';
 	END IF;
 	IF EXISTS (SELECT 1 FROM order_messages WHERE last_error IS NOT NULL)
-		OR EXISTS (SELECT 1 FROM daily_summaries WHERE last_error IS NOT NULL) THEN
+		OR EXISTS (SELECT 1 FROM daily_summaries WHERE last_error IS NOT NULL)
+		OR EXISTS (SELECT 1 FROM run_messages WHERE last_error IS NOT NULL) THEN
 		RAISE EXCEPTION 'email outbox rows were not sanitized';
 	END IF;
 END $$;
@@ -97,4 +100,4 @@ COMMIT;
 
 -- 6. Rewrite the tables so the old row versions (which still hold the original text) are removed
 --    from disk, not just hidden.
-VACUUM (FULL, ANALYZE) subscriber, orders, order_messages, daily_summaries;
+VACUUM (FULL, ANALYZE) subscriber, orders, order_messages, daily_summaries, run_messages;

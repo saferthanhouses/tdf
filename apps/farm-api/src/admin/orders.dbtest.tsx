@@ -166,3 +166,58 @@ test('no orders yet; an unknown run is a 404', async () => {
 	assert.ok(!page.includes('go through'))
 	assert.equal((await get('/runs/999999/orders')).status, 404)
 })
+
+const post = (path: string) =>
+	createAdminApp({ db: db(), square: { ok: false, missing: [] }, now: () => now }).request(
+		`http://${HOST}${path}`,
+		{
+			method: 'POST',
+			body: new URLSearchParams(),
+			headers: { host: HOST, origin: `https://${HOST}` },
+		},
+	)
+
+test('the pick list page, and closing ordering by hand', async () => {
+	const runId = await createRun(db(), {
+		name: 'Pick run',
+		orderDeadline: new Date('2026-12-11T00:00:00Z'),
+		depositCents: 2500,
+	})
+	const stopId = await addStop(db(), runId, {
+		name: 'Bushwick',
+		address: 'Maria Hernandez Park',
+		instructions: 'By the north gate',
+		pickupStart: new Date('2026-12-12T15:00:00Z'),
+		pickupEnd: new Date('2026-12-12T17:00:00Z'),
+	})
+	await openRun(db(), runId, [menuRow('PIE', { itemName: 'Pie' })], now)
+	await place(runId, stopId, 'Ana Diaz', [{ variationId: 'PIE', qty: 2 }])
+
+	const runPage = await text(await get(`/runs/${runId}`))
+	assert.match(runPage, /href="\/runs\/\d+\/pick-list"/)
+	assert.match(runPage, /Close ordering now/)
+
+	const page = await text(await get(`/runs/${runId}/pick-list`))
+	assert.match(page, /Pick list: Pick run/)
+	assert.match(page, /Ordering closes .* · 1 order, 2 items/)
+	assert.match(page, /<strong>2<\/strong><\/td><td>Pie/)
+	assert.match(page, /Bushwick <span class="muted">\(1\)<\/span>/)
+	assert.match(page, /By the north gate/)
+	assert.match(page, /Ana Diaz/)
+	assert.match(page, /<strong>\$35\.00<\/strong>/)
+
+	const res = await post(`/runs/${runId}/close`)
+	assert.equal(res.status, 303)
+	assert.match(res.headers.get('location') ?? '', /notice=Ordering\+closed/)
+	const run = await db()
+		.selectFrom('delivery_runs')
+		.select('status')
+		.where('id', '=', runId)
+		.executeTakeFirstOrThrow()
+	assert.equal(run.status, 'closed')
+	assert.doesNotMatch(await text(await get(`/runs/${runId}`)), /Close ordering now/)
+
+	const again = await post(`/runs/${runId}/close`)
+	assert.match(again.headers.get('location') ?? '', /error=/)
+	assert.equal((await get('/runs/999999/pick-list')).status, 404)
+})

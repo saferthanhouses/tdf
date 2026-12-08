@@ -46,10 +46,14 @@ restore_test_do_token = "dop_v1_..."
 #   access_token          = "EAAA..."
 #   environment           = "production"
 #   online_location_id    = "L..."      # the "Online orders" location
+#   application_id        = "sq0idp-..." # for the card form on /order (Developer Dashboard)
 #   attr_orderable_id     = "..."
 #   attr_maxqty_id        = "..."
 #   attr_avgweight_id     = "..."
 #   default_deposit_cents = 2500        # optional
+#   # Optional: a webhook subscription for catalog.version.updated (sold-out within seconds)
+#   webhook_signature_key = "..."
+#   webhook_url           = "https://<farm domain>/api/square/webhook"
 # }
 # Order emails through Resend: customers' confirmations and reminders, and a daily summary to you.
 # farm_notifications = {

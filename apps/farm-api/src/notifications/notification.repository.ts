@@ -1,7 +1,7 @@
 // Every database query for emails about orders: the outbox (order_messages, daily_summaries) and
 // the order details an email is rendered from.
 import { sql, type Kysely } from 'kysely'
-import type { Database, OrderMessageKind } from '../database.js'
+import type { Database, OrderMessageKind, RunMessageKind } from '../database.js'
 import { TIME_ZONE } from '../time.js'
 
 type Db = Kysely<Database>
@@ -181,6 +181,7 @@ export async function findLinesOf(db: Db, orderIds: string[]) {
 export type DeliveryTarget =
 	| { table: 'order_messages'; order_id: string; kind: OrderMessageKind }
 	| { table: 'daily_summaries'; day: string }
+	| { table: 'run_messages'; run_id: number; kind: RunMessageKind }
 
 // Only a pending row changes: one already settled isn't touched by a late or repeated answer.
 function updatePending(db: Db, target: DeliveryTarget) {
@@ -191,7 +192,14 @@ function updatePending(db: Db, target: DeliveryTarget) {
 			.where('kind', '=', t.kind)
 			.where('status', '=', 'pending')
 	if (target.table === 'order_messages') return messages(target)
-	// The same columns are set either way, so the summaries query can share the messages' type.
+	// The same columns are set on every table, so the other queries can share the messages' type.
+	if (target.table === 'run_messages') {
+		return db
+			.updateTable('run_messages')
+			.where('run_id', '=', target.run_id)
+			.where('kind', '=', target.kind)
+			.where('status', '=', 'pending') as unknown as ReturnType<typeof messages>
+	}
 	return db
 		.updateTable('daily_summaries')
 		.where('day', '=', target.day)
@@ -291,3 +299,44 @@ export async function findMessagesForOrders(db: Db, orderIds: string[]) {
 }
 
 export type OrderMessageRow = Awaited<ReturnType<typeof findMessagesForOrders>>[number]
+
+// --- The owner's emails about a run
+
+// Owed once per run and kind: queuing again is a no-op. Due from `now`.
+export async function queueRunMessages(trx: Db, runId: number, kinds: RunMessageKind[], now: Date) {
+	await trx
+		.insertInto('run_messages')
+		.values(kinds.map(kind => ({ run_id: runId, kind, next_attempt_at: now })))
+		.onConflict(oc => oc.doNothing())
+		.execute()
+}
+
+export const findDueRunMessages = (db: Db, now: Date, limit: number) =>
+	db
+		.selectFrom('run_messages')
+		.select(['run_id', 'kind', 'attempts'])
+		.where('status', '=', 'pending')
+		.where('next_attempt_at', '<=', now)
+		.orderBy('next_attempt_at')
+		.limit(limit)
+		.execute()
+
+export const findRunForMessage = (db: Db, runId: number) =>
+	db
+		.selectFrom('delivery_runs')
+		.select(['id', 'name', 'status', 'order_deadline', 'closed_at'])
+		.where('id', '=', runId)
+		.executeTakeFirst()
+
+export type RunForMessage = NonNullable<Awaited<ReturnType<typeof findRunForMessage>>>
+
+// Is any run taking orders now?
+export async function hasOpenRun(db: Db, now: Date) {
+	const run = await db
+		.selectFrom('delivery_runs')
+		.select('id')
+		.where('status', '=', 'open')
+		.where('order_deadline', '>', now)
+		.executeTakeFirst()
+	return Boolean(run)
+}
