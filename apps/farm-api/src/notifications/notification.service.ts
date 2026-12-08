@@ -1,6 +1,7 @@
 // Emails about orders, through an outbox. Confirming an order queues the customer's confirmation in
 // the same transaction, and closing a run queues the owner's pick list the same way; reminders and
-// the owner's daily summary are queued when they fall due. A
+// the owner's daily summary are queued when they fall due, and farm updates (src/updates) when
+// their scheduled time comes. A
 // delivery loop sends what's owed, retrying with backoff. A slow or failing provider never fails an
 // order, and an email is never lost to a crash between "paid" and "sent".
 import type { Kysely } from 'kysely'
@@ -17,6 +18,9 @@ import {
 	toReminderEmail,
 } from './notification.mapper.js'
 import * as repo from './notification.repository.js'
+import { toUpdateEmail } from '../updates/update.mapper.js'
+import { findDueRecipients, isOptedOut, type DueRecipient } from '../updates/update.repository.js'
+import { finishSentUpdates, startDueUpdates } from '../updates/update.service.js'
 import type { DeliveryTarget, OrderForMessage } from './notification.repository.js'
 
 type Db = Kysely<Database>
@@ -32,6 +36,12 @@ const NO_ACTIVITY = 'no orders, payment attempts or new subscribers that day'
 const EMAIL_NOT_SET_UP = "email isn't set up"
 const NO_SUCH_RUN = 'the run no longer exists'
 const RUN_OPEN_AGAIN = 'a run is taking orders again'
+// Farm updates go out in steps of this many a round (a round is a minute), spaced to stay under
+// Resend's rate limit (a few requests a second): about 50 a minute, 3,000 an hour.
+const UPDATE_BATCH_SIZE = 50
+const UPDATE_SEND_GAP_MS = 600
+const UNSUBSCRIBED = 'unsubscribed before it was sent'
+const NO_SITE_URL = "SITE_URL isn't set, so there's no unsubscribe link"
 
 // Retry after 1 minute, then 2, 4, 8… up to 6 hours: about a day and a half in all.
 export const retryDelayMs = (attempts: number) =>
@@ -78,7 +88,11 @@ export interface DeliveryDeps {
 	db: Db
 	// Null when email isn't set up: emails are skipped, not kept waiting
 	sendEmail: SendEmail | null
-	ownerEmail: string | null // where the daily summary and pick lists go
+	ownerEmail: string | null // where the daily summary, pick lists and test farm updates go
+	// The farm website, for farm updates' unsubscribe links. Null: updates wait, scheduled.
+	siteUrl?: string | null
+	// Between farm update emails; tests pass one that doesn't wait
+	pause?: (ms: number) => Promise<void>
 	now?: () => Date
 }
 
@@ -87,6 +101,7 @@ type Outcome = 'sent' | 'retrying' | 'failed' | 'skipped'
 export interface DeliveryReport {
 	reminders: number // reminders queued this round
 	summaries: number // daily summaries queued this round
+	updates: number // farm updates started this round
 	sent: number
 	retrying: number
 	failed: number
@@ -106,6 +121,8 @@ export function createMessageDelivery({
 	sendEmail,
 	ownerEmail,
 	now = () => new Date(),
+	siteUrl = null,
+	pause = ms => new Promise(resolve => setTimeout(resolve, ms)),
 }: DeliveryDeps) {
 	// Sends one email and records the outcome: sent, retry later, or give up.
 	async function send(
@@ -194,6 +211,25 @@ export function createMessageDelivery({
 		return send(target, due.attempts, `summary for ${due.day}`, render, `summary-${due.day}`)
 	}
 
+	// One farm update email: to its address, or to the owner for a test send
+	async function deliverUpdate(due: DueRecipient) {
+		const target: DeliveryTarget = { table: 'update_recipients', id: due.id }
+		const test = due.email === null
+		const to = due.email ?? ownerEmail
+		let skip: string | null = null
+		if (!siteUrl) skip = NO_SITE_URL
+		else if (!to) skip = EMAIL_NOT_SET_UP
+		else if (!test && (await isOptedOut(db, to))) skip = UNSUBSCRIBED
+		if (skip) {
+			await repo.markClosed(db, target, 'skipped', skip)
+			return 'skipped'
+		}
+		const render = () =>
+			toUpdateEmail(due, { email: to!, token: due.unsubscribe_token, test }, siteUrl!)
+		const label = `${test ? 'test of ' : ''}farm update ${due.update_id}`
+		return send(target, due.attempts, label, render, `update-${due.update_id}-${due.id}`)
+	}
+
 	async function deliverRunMessage(due: {
 		run_id: number
 		kind: RunMessageKind
@@ -243,6 +279,8 @@ export function createMessageDelivery({
 		const report: DeliveryReport = {
 			reminders: await repo.queueDueReminders(db, now()),
 			summaries: await queueDueSummaries(),
+			// Without the site's address there'd be no unsubscribe link: they wait, scheduled
+			updates: siteUrl ? await startDueUpdates(db, now()) : 0,
 			sent: 0,
 			retrying: 0,
 			failed: 0,
@@ -257,6 +295,13 @@ export function createMessageDelivery({
 		for (const due of await repo.findDueRunMessages(db, now(), BATCH_SIZE)) {
 			report[await deliverRunMessage(due)]++
 		}
+		// Last, being the slowest: the owner's and customers' emails above don't wait behind them
+		for (const due of await findDueRecipients(db, now(), UPDATE_BATCH_SIZE)) {
+			const outcome = await deliverUpdate(due)
+			report[outcome]++
+			if (outcome !== 'skipped') await pause(UPDATE_SEND_GAP_MS)
+		}
+		await finishSentUpdates(db, now())
 		return report
 	}
 

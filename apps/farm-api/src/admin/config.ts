@@ -2,6 +2,7 @@
 // before Square is set up; "Open ordering" then says which ones are missing. Empty means unset.
 import type { SnapshotConfig } from '../menu/snapshot.js'
 import type { SquareEnvironment } from '../square/client.js'
+import { loadUpdateConfig } from '../updates/update.config.js'
 
 export type SquareSettings =
 	| { ok: true; token: string; environment: SquareEnvironment; snapshot: SnapshotConfig }
@@ -19,16 +20,21 @@ export function loadAdminConfig(env: NodeJS.ProcessEnv = process.env) {
 	const value = (key: string) => env[key]?.trim() || undefined
 
 	const port = Number(value('ADMIN_PORT') ?? 3003)
-	if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('ADMIN_PORT must be a port number')
+	if (!Number.isInteger(port) || port < 1 || port > 65535)
+		throw new Error('ADMIN_PORT must be a port number')
 
 	const deposit = value('DEFAULT_DEPOSIT_CENTS')
 	const defaultDepositCents = deposit === undefined ? undefined : Number(deposit)
-	if (defaultDepositCents !== undefined && !(Number.isInteger(defaultDepositCents) && defaultDepositCents > 0)) {
+	if (
+		defaultDepositCents !== undefined &&
+		!(Number.isInteger(defaultDepositCents) && defaultDepositCents > 0)
+	) {
 		throw new Error('DEFAULT_DEPOSIT_CENTS must be a whole number of cents, e.g. 2500')
 	}
 
 	const environment = value('SQUARE_ENV') ?? 'production'
-	if (environment !== 'production' && environment !== 'sandbox') throw new Error('SQUARE_ENV must be production or sandbox')
+	if (environment !== 'production' && environment !== 'sandbox')
+		throw new Error('SQUARE_ENV must be production or sandbox')
 
 	const missing = SQUARE_KEYS.filter(k => !value(k))
 	const square: SquareSettings = missing.length
@@ -45,5 +51,9 @@ export function loadAdminConfig(env: NodeJS.ProcessEnv = process.env) {
 				},
 			}
 
-	return { port, defaultDepositCents, square }
+	// For farm updates' preview (the logo); optional
+	const updates = loadUpdateConfig(env)
+	const siteUrl = 'missing' in updates ? null : updates.siteUrl
+
+	return { port, defaultDepositCents, square, siteUrl }
 }

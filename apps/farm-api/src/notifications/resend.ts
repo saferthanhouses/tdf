@@ -29,6 +29,7 @@ export function resendSender(settings: EmailSettings, fetch = globalThis.fetch):
 					html: message.html,
 					text: message.text,
 					...(message.attachments?.length && { attachments: message.attachments }),
+					...(message.headers && { headers: message.headers }),
 				}),
 				signal: AbortSignal.timeout(TIMEOUT_MS),
 			})

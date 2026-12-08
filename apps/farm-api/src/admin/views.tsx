@@ -9,6 +9,7 @@ import type { Excluded, MenuRow } from '../menu/snapshot.js'
 import { MAX_INSTRUCTIONS } from '../runs/run.dto.js'
 import type { RunDetail } from '../runs/run.service.js'
 import { formatNy, formatWindow, toNyInput } from '../time.js'
+import { updateStyles } from './updates.view.js'
 
 type Run = Selectable<DeliveryRunTable>
 type Stop = Selectable<StopTable>
@@ -23,6 +24,7 @@ const style = `
 body { font: 15px/1.5 system-ui, sans-serif; margin: 0 auto; max-width: 1000px; padding: 1rem; }
 header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1px solid var(--line); margin-bottom: 1rem; }
 header a { color: inherit; text-decoration: none; font-weight: 600; }
+header .nav { display: flex; gap: 1.25rem; align-items: baseline; } header .nav a:not(:first-child) { font-weight: 400; }
 h1 { font-size: 1.5rem; margin: .5rem 0; } h2 { font-size: 1.15rem; margin-top: 2rem; }
 table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
 th { font-weight: 600; font-size: .85rem; color: var(--muted); }
@@ -51,11 +53,16 @@ export function Layout(props: {
 				<meta charset="utf-8" />
 				<meta name="viewport" content="width=device-width, initial-scale=1" />
 				<title>{props.title} · Farm admin</title>
-				<style>{style}</style>
+				<style>{style + updateStyles}</style>
 			</head>
 			<body>
 				<header>
-					<a href="/runs">Farm admin</a>
+					<nav class="nav">
+						<a href="/runs">Farm admin</a>
+						<a href="/runs">Runs</a>
+						<a href="/updates">Farm updates</a>
+						<a href="/audience">Audience</a>
+					</nav>
 					{props.user && <span class="muted">{props.user}</span>}
 				</header>
 				{props.notice && <p class="notice">{props.notice}</p>}

@@ -32,6 +32,8 @@ export const orderInput = z.object({
 	idempotencyKey: z.string().min(8).max(64),
 	// From the Web Payments SDK's card form; the card itself never reaches us
 	cardToken: z.string().min(1, 'Enter your card details').max(500),
+	// Ticked "Send me farm updates": added to the list once the order is placed
+	updates: z.boolean().optional(),
 })
 export type OrderInput = z.infer<typeof orderInput>
 

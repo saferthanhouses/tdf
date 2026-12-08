@@ -6,9 +6,17 @@ import { loadAdminConfig } from './src/admin/config.js'
 import { db } from './src/db.js'
 
 const config = loadAdminConfig()
-const app = createAdminApp({ db, square: config.square, defaultDepositCents: config.defaultDepositCents })
+const app = createAdminApp({
+	db,
+	square: config.square,
+	defaultDepositCents: config.defaultDepositCents,
+	siteUrl: config.siteUrl,
+})
 
 serve({ fetch: app.fetch, port: config.port }, info => {
 	console.log(`farm admin listening on http://localhost:${info.port}`)
-	if (!config.square.ok) console.log(`Square not set up (missing ${config.square.missing.join(', ')}): Open ordering will say so`)
+	if (!config.square.ok)
+		console.log(
+			`Square not set up (missing ${config.square.missing.join(', ')}): Open ordering will say so`,
+		)
 })

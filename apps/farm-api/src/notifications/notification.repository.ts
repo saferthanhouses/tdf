@@ -208,6 +208,7 @@ export type DeliveryTarget =
 	| { table: 'order_messages'; order_id: string; kind: OrderMessageKind }
 	| { table: 'daily_summaries'; day: string }
 	| { table: 'run_messages'; run_id: number; kind: RunMessageKind }
+	| { table: 'update_recipients'; id: number }
 
 // Only a pending row changes: one already settled isn't touched by a late or repeated answer.
 function updatePending(db: Db, target: DeliveryTarget) {
@@ -219,6 +220,12 @@ function updatePending(db: Db, target: DeliveryTarget) {
 			.where('status', '=', 'pending')
 	if (target.table === 'order_messages') return messages(target)
 	// The same columns are set on every table, so the other queries can share the messages' type.
+	if (target.table === 'update_recipients') {
+		return db
+			.updateTable('update_recipients')
+			.where('id', '=', target.id)
+			.where('status', '=', 'pending') as unknown as ReturnType<typeof messages>
+	}
 	if (target.table === 'run_messages') {
 		return db
 			.updateTable('run_messages')

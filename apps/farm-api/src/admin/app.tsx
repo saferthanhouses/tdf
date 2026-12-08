@@ -1,13 +1,14 @@
 /** @jsxRuntime automatic @jsxImportSource hono/jsx */
 // Hono JSX, set here as well as in tsconfig: tsx reads the tsconfig in the working directory, so
 // in the container (run from /app) the tsconfig setting alone is missed.
-// The farm admin: runs, stops and opening ordering. Served by admin.ts on its own port, in its own
+// The farm admin: runs, stops and opening ordering, and farm update emails. Served by admin.ts on its own port, in its own
 // container on a private network with the Tailscale sidecar, so it's reachable only from the
 // tailnet (see infra/platform/compose.yaml). There is no login: Tailscale is the access control.
 import { Hono } from 'hono'
 import type { Kysely } from 'kysely'
 import type { Database } from '../database.js'
 import { runRoutes } from '../runs/run.controller.js'
+import { updateRoutes } from '../updates/update.controller.js'
 import type { SquareSettings } from './config.js'
 import { page, userOf } from './http.js'
 import { MessagePage } from './views.js'
@@ -21,9 +22,11 @@ export interface AdminDeps {
 	// Injected by tests; defaults to the Square API with the configured token.
 	listCatalog?: (types: string[]) => Promise<unknown[]>
 	now?: () => Date
+	// The farm website, for farm updates' preview (the logo)
+	siteUrl?: string | null
 }
 
-export function createAdminApp({ now = () => new Date(), ...deps }: AdminDeps) {
+export function createAdminApp({ now = () => new Date(), siteUrl = null, ...deps }: AdminDeps) {
 	const app = new Hono()
 
 	// Forms only post from these pages. Without this, any site Joe visits while on the tailnet
@@ -48,6 +51,7 @@ export function createAdminApp({ now = () => new Date(), ...deps }: AdminDeps) {
 
 	app.get('/', c => c.redirect('/runs'))
 	app.route('/', runRoutes({ ...deps, now }))
+	app.route('/', updateRoutes({ db: deps.db, siteUrl, now }))
 
 	app.onError((err, c) => {
 		console.error(err)
