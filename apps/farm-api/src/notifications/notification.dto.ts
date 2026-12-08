@@ -6,6 +6,8 @@ export interface EmailMessage {
 	subject: string
 	html: string
 	text: string
+	// Where replies go. Defaults to the farm's own address (ownerEmail).
+	replyTo?: string
 	// Base64 content; the provider works out the type from the filename
 	attachments?: { filename: string; content: string }[]
 }

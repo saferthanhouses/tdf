@@ -24,7 +24,7 @@ export function resendSender(settings: EmailSettings, fetch = globalThis.fetch):
 				body: JSON.stringify({
 					from: settings.from,
 					to: [message.to],
-					reply_to: settings.ownerEmail,
+					reply_to: message.replyTo ?? settings.ownerEmail,
 					subject: message.subject,
 					html: message.html,
 					text: message.text,
