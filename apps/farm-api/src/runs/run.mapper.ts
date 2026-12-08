@@ -25,6 +25,7 @@ export const toMenuItemRows = (runId: number, rows: MenuRow[]): Insertable<RunMe
 		square_variation_id: r.squareVariationId,
 		item_name: r.itemName,
 		variation_name: r.variationName,
+		category: r.category,
 		description: r.description,
 		image_urls: JSON.stringify(r.imageUrls),
 		pricing: r.pricing,

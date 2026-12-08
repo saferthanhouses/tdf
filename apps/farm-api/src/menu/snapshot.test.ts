@@ -16,10 +16,10 @@ const row = (variationId: string) => rows.find(r => r.squareVariationId === vari
 const reasonFor = (itemName: string, variationName: string) =>
 	excluded.find(e => e.itemName === itemName && e.variationName === variationName)?.reason
 
-test('kept variations, items by name then variations in Square order, numbered in that order', () => {
+test('kept variations: by category, items by name, variations in Square order; numbered so', () => {
 	assert.deepEqual(
 		rows.map(r => r.squareVariationId),
-		['BROTH_QUART', 'POTPIE_INDIVIDUAL', 'POTPIE_FAMILY', 'EGGS_DUCK', 'EGGS_QUAIL', 'LAMB_LEG'],
+		['BROTH_QUART', 'POTPIE_INDIVIDUAL', 'POTPIE_FAMILY', 'LAMB_LEG', 'EGGS_DUCK', 'EGGS_QUAIL'],
 	)
 	assert.deepEqual(
 		rows.map(r => r.sort),
@@ -62,6 +62,7 @@ test('per lb with an average weight (from the item, via a prefixed key) is estim
 			squareVariationId: 'LAMB_LEG',
 			itemName: 'Leg of Lamb',
 			variationName: 'Bone-in',
+			category: 'Meat',
 			description: undefined,
 			imageUrls: undefined,
 			pricing: 'per_lb',
@@ -70,9 +71,17 @@ test('per lb with an average weight (from the item, via a prefixed key) is estim
 			estPriceCents: 6525,
 			maxQty: null,
 			soldOut: false,
-			sort: 5,
+			sort: 3,
 		},
 	)
+})
+
+test("category: the main one, else the first, else the old single one; uncategorized last", () => {
+	assert.equal(row('LAMB_LEG')?.category, 'Meat', 'the main (reporting) category wins')
+	assert.equal(row('BROTH_QUART')?.category, 'Farm Kitchen', 'the first of its categories')
+	assert.equal(row('POTPIE_FAMILY')?.category, 'Farm Kitchen', 'the deprecated category_id')
+	assert.equal(row('EGGS_DUCK')?.category, null, 'a deleted category is no category')
+	assert.equal(rows.at(-1)?.category, null)
 })
 
 test('per lb without an average weight is excluded, with the reason', () => {

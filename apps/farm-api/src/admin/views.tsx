@@ -236,6 +236,7 @@ export function priceText(
 function MenuTable(props: {
 	rows: Pick<
 		MenuItem,
+		| 'category'
 		| 'item_name'
 		| 'variation_name'
 		| 'pricing'
@@ -250,6 +251,7 @@ function MenuTable(props: {
 		<table>
 			<thead>
 				<tr>
+					<th>Category</th>
 					<th>Item</th>
 					<th>Variation</th>
 					<th>Price</th>
@@ -260,6 +262,7 @@ function MenuTable(props: {
 			<tbody>
 				{props.rows.map(m => (
 					<tr>
+						<td>{m.category ?? <span class="muted">none</span>}</td>
 						<td>{m.item_name}</td>
 						<td>{m.variation_name}</td>
 						<td>{priceText(m)}</td>
@@ -468,6 +471,7 @@ export function StopEditPage(props: { run: RunDetail; stop: RunStop }) {
 }
 
 const toTableRow = (r: MenuRow) => ({
+	category: r.category,
 	item_name: r.itemName,
 	variation_name: r.variationName,
 	pricing: r.pricing,

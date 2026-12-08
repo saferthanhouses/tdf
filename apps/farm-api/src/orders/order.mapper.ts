@@ -49,6 +49,7 @@ export function toOrderMenu(
 			item = {
 				squareItemId: r.square_item_id,
 				name: r.item_name,
+				category: r.category,
 				description: r.description,
 				imageUrls: r.image_urls,
 				variations: [],

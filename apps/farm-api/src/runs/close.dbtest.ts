@@ -19,6 +19,7 @@ const menuRow = (id: string, name: string, sort: number, perLb = false): MenuRow
 	squareVariationId: id,
 	itemName: name,
 	variationName: id === 'LAMB_BONE' ? 'Bone-in' : 'Regular',
+	category: null,
 	description: null,
 	imageUrls: [],
 	pricing: perLb ? 'per_lb' : 'fixed',

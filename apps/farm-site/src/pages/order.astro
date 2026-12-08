@@ -7,7 +7,7 @@ import PageLayout from "@/layouts/PageLayout.astro";
 import EmailSignup from "@/components/EmailSignup.astro";
 import OrderIntro from "@/components/OrderIntro.astro";
 import { mapEmbedUrl, mapLinkUrl } from "@/lib/maps";
-import { dollars, fetchOrderMenu } from "@/lib/order";
+import { dollars, fetchOrderMenu, itemsByCategory } from "@/lib/order";
 import { site } from "@/site.config";
 
 export const prerender = false;
@@ -20,6 +20,9 @@ Astro.response.headers.set("Cache-Control", "no-store");
 // The steps the progress indicator shows; they match the numbered headings below
 const STEPS = ["Pickup", "Items", "Details", "Pay"];
 const firstStop = run?.stops[0];
+// The menu under collapsible category headings; one list without headings if nothing has a category
+const categories = run ? itemsByCategory(run.items) : null;
+const menuGroups = categories ?? (run ? [{ name: null, items: run.items }] : []);
 ---
 
 <PageLayout
@@ -99,42 +102,58 @@ const firstStop = run?.stops[0];
           </div>
 
           <h2>2. What would you like?</h2>
-          <div class="items">
-            {run.items.map(item => (
-              <article class="item">
-                {item.imageUrls[0] && <img class="photo" src={item.imageUrls[0]} alt="" loading="lazy" />}
-                <div>
-                  <h3>{item.name}</h3>
-                  {item.description && <p class="muted">{item.description}</p>}
-                  <ul class="variations">
-                    {item.variations.map(v => (
-                      <li class="variation" data-variation={v.id} data-sold-out={v.soldOut ? "" : undefined}>
-                        <label for={`qty-${v.id}`}>
-                          <span class="name">{v.name || item.name}</span>
-                          <span class="price">{v.priceText}</span>
-                          {v.soldOut ? (
-                            <span class="sold-out">Sold out</span>
-                          ) : (
-                            v.maxQty !== null && <span class="muted small">Up to {v.maxQty} per order</span>
-                          )}
-                        </label>
-                        <input
-                          id={`qty-${v.id}`}
-                          type="number"
-                          inputmode="numeric"
-                          min="0"
-                          max={v.maxQty ?? 99}
-                          step="1"
-                          value="0"
-                          disabled={v.soldOut}
-                        />
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </article>
-            ))}
-          </div>
+          {menuGroups.map(group => {
+            const Group = group.name === null ? "div" : "details";
+            return (
+              <Group class="category" open={group.name !== null || undefined} data-category>
+                {group.name !== null && (
+                  <summary>
+                    <h3 class="category-name">{group.name}</h3>
+                    <span class="muted small">
+                      {group.items.length} {group.items.length === 1 ? "item" : "items"}
+                    </span>
+                    <span class="category-chosen" data-category-chosen />
+                  </summary>
+                )}
+              <div class="items">
+                {group.items.map(item => (
+                  <article class="item">
+                    {item.imageUrls[0] && <img class="photo" src={item.imageUrls[0]} alt="" loading="lazy" />}
+                    <div>
+                      <h4>{item.name}</h4>
+                      {item.description && <p class="muted">{item.description}</p>}
+                      <ul class="variations">
+                        {item.variations.map(v => (
+                          <li class="variation" data-variation={v.id} data-sold-out={v.soldOut ? "" : undefined}>
+                            <label for={`qty-${v.id}`}>
+                              <span class="name">{v.name || item.name}</span>
+                              <span class="price">{v.priceText}</span>
+                              {v.soldOut ? (
+                                <span class="sold-out">Sold out</span>
+                              ) : (
+                                v.maxQty !== null && <span class="muted small">Up to {v.maxQty} per order</span>
+                              )}
+                            </label>
+                            <input
+                              id={`qty-${v.id}`}
+                              type="number"
+                              inputmode="numeric"
+                              min="0"
+                              max={v.maxQty ?? 99}
+                              step="1"
+                              value="0"
+                              disabled={v.soldOut}
+                            />
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </article>
+                ))}
+              </div>
+              </Group>
+            );
+          })}
 
           <div class="bar">
             <p>
@@ -262,11 +281,24 @@ const firstStop = run?.stops[0];
       map.querySelector<HTMLAnchorElement>("[data-map-link]")!.href = mapLinkUrl(stop.address);
     };
 
+    // Each category heading says how many items are chosen in it, so a collapsed one doesn't hide them
+    const updateCategories = () => {
+      for (const group of root.querySelectorAll<HTMLElement>("[data-category]")) {
+        const chosen = [...group.querySelectorAll<HTMLInputElement>(".variation input")].reduce(
+          (sum, input) => sum + (input.disabled ? 0 : Number(input.value) || 0),
+          0,
+        );
+        const label = group.querySelector<HTMLElement>("[data-category-chosen]");
+        if (label) label.textContent = chosen ? `${chosen} chosen` : "";
+      }
+    };
+
     // Continue needs a stop and at least the minimum (the deposit).
     const update = () => {
       root.querySelector("[data-total]")!.textContent = usd(total());
       root.querySelector<HTMLButtonElement>('[data-next="details"]')!.disabled = !stopId() || total() < run.depositCents;
       updateMap();
+      updateCategories();
       setProgress();
     };
     root.addEventListener("change", event => {
@@ -299,6 +331,8 @@ const firstStop = run?.stops[0];
           row.querySelector("label")?.append(label);
         }
         row?.setAttribute("data-sold-out", "");
+        // Show it, even if its category was collapsed
+        row?.closest("details")?.setAttribute("open", "");
       }
       update();
     };
@@ -570,7 +604,31 @@ const firstStop = run?.stops[0];
   }
   .item:not(:has(.photo)) { grid-template-columns: minmax(0, 1fr); }
   .photo { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius); }
-  .item h3 { margin-bottom: var(--space-1); }
+  .item h4 { margin: 0 0 var(--space-1); }
+
+  /* Categories: a heading that opens and closes its items */
+  details.category { margin-top: var(--space-3); }
+  .category summary {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    padding-block: var(--space-2);
+    border-bottom: 1px solid var(--color-border);
+    margin-bottom: var(--space-3);
+    cursor: pointer;
+    list-style: none;
+  }
+  .category summary::-webkit-details-marker { display: none; }
+  .category summary::before {
+    content: "▸";
+    display: inline-block;
+    width: 1em;
+    color: var(--color-primary);
+    transition: transform 0.15s;
+  }
+  .category[open] summary::before { transform: rotate(90deg); }
+  .category-name { margin: 0; }
+  .category-chosen { margin-left: auto; color: var(--color-primary); font-weight: 600; font-size: var(--text-sm); }
   .variations { list-style: none; margin: 0; padding: 0; }
   .variation {
     display: flex;
