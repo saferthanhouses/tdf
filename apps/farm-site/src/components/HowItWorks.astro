@@ -1,0 +1,151 @@
+---
+// "How it works" on /order: the four steps from ordering to pickup as a big progress bar, a box
+// under each step. Becomes a vertical timeline on phones.
+import { dollars } from "@/lib/order";
+
+interface Props {
+  /** The open run's deposit, when there is one */
+  depositCents?: number;
+  id?: string;
+}
+
+const { depositCents, id = "how-it-works" } = Astro.props;
+const deposit = depositCents === undefined ? "A deposit" : `A ${dollars(depositCents)} deposit`;
+
+const STEPS = [
+  {
+    title: "Choose",
+    text: "Pick your pickup stop and what you'd like from this run's menu, before the order deadline.",
+  },
+  {
+    title: "Pay a deposit",
+    text: `${deposit} by card holds your order. It comes off your total at pickup.`,
+  },
+  {
+    title: "We get it ready",
+    text: "You get a confirmation email straight away, and a reminder the day before pickup.",
+  },
+  {
+    title: "Pick up",
+    text: "Meet us at your stop in the pickup window. Meat is weighed then; pay the balance by card or cash.",
+  },
+];
+---
+
+<section class="how" id={id} aria-labelledby={`${id}-title`}>
+  <div class="container">
+    <header class="head">
+      <p class="eyebrow">How it works</p>
+      <h2 id={`${id}-title`}>From the farm to your stop in four steps</h2>
+      <p class="pilot">
+        This is a pilot: we're planning one run in <strong>mid-December</strong> and one in{" "}
+        <strong>mid-January</strong>. If they go well, we'll keep going.
+      </p>
+    </header>
+
+    <ol class="steps">
+      {
+        STEPS.map((step, i) => (
+          <li class="step">
+            <span class="num" aria-hidden="true">
+              {i + 1}
+            </span>
+            <div class="card">
+              <h3>
+                <span class="visually-hidden">Step {i + 1}: </span>
+                {step.title}
+              </h3>
+              <p>{step.text}</p>
+            </div>
+          </li>
+        ))
+      }
+    </ol>
+  </div>
+</section>
+
+<style>
+  .how {
+    padding-block: var(--space-6);
+    background: var(--color-surface-alt, var(--color-surface));
+    border-bottom: 1px solid var(--color-border);
+  }
+  .head { max-width: var(--prose-width); margin-bottom: var(--space-5); }
+  .head h2 { font-size: clamp(1.8rem, 3.6vw, 2.6rem); text-transform: uppercase; }
+  .pilot { color: var(--color-text-muted); font-size: var(--text-lg); }
+  .pilot strong { color: var(--color-text); }
+
+  /* The bar: four big numbered dots on one line, a box under each */
+  .steps {
+    --dot: 4rem;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-3);
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    position: relative;
+  }
+  .steps::before {
+    content: "";
+    position: absolute;
+    top: calc(var(--dot) / 2 - 3px);
+    left: 12.5%;
+    right: 12.5%;
+    height: 6px;
+    border-radius: 3px;
+    background: linear-gradient(90deg, var(--color-primary), var(--color-highlight));
+    opacity: 0.85;
+  }
+  /* A column: the dot, then a box that grows, so every box starts and ends level */
+  .step {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-3);
+    position: relative;
+  }
+  .num {
+    display: grid;
+    place-items: center;
+    width: var(--dot);
+    height: var(--dot);
+    border-radius: 50%;
+    background: var(--color-primary);
+    color: var(--color-primary-contrast);
+    font-family: var(--font-display);
+    font-size: 2rem;
+    box-shadow: 0 0 0 6px var(--color-surface-alt, var(--color-surface));
+  }
+  .card {
+    flex: 1;
+    width: 100%;
+    padding: var(--space-3) var(--space-4) var(--space-4);
+    border: 1px solid var(--color-border);
+    border-top: 4px solid var(--color-primary);
+    border-radius: var(--radius);
+    background: var(--color-bg);
+    text-align: center;
+  }
+  .card h3 { font-size: 1.4rem; text-transform: uppercase; margin-bottom: var(--space-2); }
+  .card p { margin: 0; font-size: 1.05rem; }
+
+  /* Phones: a vertical timeline */
+  @media (max-width: 760px) {
+    .steps { --dot: 3rem; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+    /* One line per gap, from each dot down to the next, so it stops at the last dot */
+    .steps::before { display: none; }
+    .step:not(:last-child)::after {
+      content: "";
+      position: absolute;
+      top: var(--dot);
+      bottom: calc(-1 * var(--space-3));
+      left: calc(var(--dot) / 2 - 3px);
+      width: 6px;
+      background: linear-gradient(180deg, var(--color-primary), var(--color-highlight));
+    }
+    .step { display: grid; grid-template-columns: var(--dot) minmax(0, 1fr); justify-items: start; align-items: start; }
+    .num { font-size: 1.5rem; }
+    .card { text-align: left; }
+  }
+</style>

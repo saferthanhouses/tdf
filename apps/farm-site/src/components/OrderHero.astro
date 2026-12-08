@@ -1,0 +1,228 @@
+---
+// The top of /order: a photo band that says what the page is for at a glance ("Order online, pick
+// up locally"), when the next delivery run is, and a live countdown to the order deadline. The photo
+// is the market stall if src/assets/order/market-stall.* exists (so people place us), else a farm
+// photo. Without an open run it says the next window opens soon and points to the signup.
+import { Image } from "astro:assets";
+import type { ImageMetadata } from "astro";
+import farmPhoto from "@/assets/hero/05-farm-on-hill.jpeg";
+import type { OrderRun } from "@/lib/order";
+
+interface Props {
+  run: OrderRun | null;
+  /** Ordering is on but can't take orders right now (Square not set up, farm-api down) */
+  unavailable?: boolean;
+  /** Where "Start your order" goes */
+  orderHref?: string;
+  howHref?: string;
+  signupHref?: string;
+}
+
+const {
+  run,
+  unavailable = false,
+  orderHref = "#order",
+  howHref = "#how-it-works",
+  signupHref = "#signup",
+} = Astro.props;
+
+const stallPhotos = import.meta.glob<ImageMetadata>("../assets/order/market-stall.{jpg,jpeg,png,webp}", {
+  eager: true,
+  import: "default",
+});
+const stall = Object.values(stallPhotos)[0];
+const photo = stall ?? farmPhoto;
+const photoAlt = stall ? "Our farm stall at the market" : "The farm on its hillside";
+
+const TIME_ZONE = "America/New_York";
+const MINUTE = 60_000;
+
+// The run's first pickup day: "Saturday, December 12"
+const firstPickup = run?.stops.map(s => s.pickupStart).sort()[0];
+const runDate = firstPickup
+  ? new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: TIME_ZONE }).format(
+      new Date(firstPickup),
+    )
+  : null;
+
+// The countdown as the page is rendered; the script below keeps it ticking
+const left = run ? Math.max(new Date(run.orderDeadline).getTime() - Date.now(), 0) : 0;
+const units = [
+  { key: "days", label: "days", value: Math.floor(left / (24 * 60 * MINUTE)) },
+  { key: "hours", label: "hours", value: Math.floor(left / (60 * MINUTE)) % 24 },
+  { key: "minutes", label: "minutes", value: Math.floor(left / MINUTE) % 60 },
+];
+---
+
+<section class="order-hero">
+  <Image class="bg" src={photo} alt={photoAlt} widths={[800, 1400, 2000]} sizes="100vw" loading="eager" />
+  <div class="shade" aria-hidden="true"></div>
+  <div class="container content">
+    <p class="eyebrow">Thistledown Farm · Delivery pilot</p>
+    <h1>Order online,<br /><span class="accent">pick up locally</span></h1>
+
+    {
+      run ? (
+        <>
+          <p class="next">
+            Next delivery run <strong>{runDate}</strong>
+          </p>
+          <div class="countdown" data-countdown={run.orderDeadline}>
+            <p class="countdown-label" data-countdown-label>
+              Submit your order within the next
+            </p>
+            <div class="countdown-boxes" role="timer" aria-live="off">
+              {units.map(u => (
+                <div class="box">
+                  <span class="value" data-unit={u.key}>
+                    {u.value}
+                  </span>
+                  <span class="unit">{u.label}</span>
+                </div>
+              ))}
+            </div>
+            <p class="deadline">Orders close {run.deadlineText}</p>
+          </div>
+          <div class="ctas">
+            <a class="btn btn--big" href={orderHref}>
+              Start your order ↓
+            </a>
+            <a class="btn btn--big btn--light" href={howHref}>
+              How it works
+            </a>
+          </div>
+        </>
+      ) : unavailable ? (
+        <>
+          <p class="next">Online ordering is unavailable right now. Please try again in a few minutes.</p>
+          <div class="ctas">
+            <a class="btn btn--big btn--light" href={howHref}>
+              How it works
+            </a>
+          </div>
+        </>
+      ) : (
+        <>
+          <p class="next">The next ordering window opens soon.</p>
+          <div class="ctas">
+            <a class="btn btn--big" href={signupHref}>
+              Tell me when it opens
+            </a>
+            <a class="btn btn--big btn--light" href={howHref}>
+              How it works
+            </a>
+          </div>
+        </>
+      )
+    }
+  </div>
+</section>
+
+<script>
+  // Keeps the countdown current. Minutes are the smallest unit, so once every 15 seconds is plenty.
+  const TICK_MS = 15_000;
+  const MINUTE = 60_000;
+  const CLOSED = "Ordering for this run has closed";
+  for (const el of document.querySelectorAll<HTMLElement>("[data-countdown]")) {
+    const deadline = new Date(el.dataset.countdown!).getTime();
+    const set = (key: string, value: number) => {
+      const node = el.querySelector(`[data-unit="${key}"]`);
+      if (node) node.textContent = String(value);
+    };
+    const tick = () => {
+      const left = Math.max(deadline - Date.now(), 0);
+      set("days", Math.floor(left / (24 * 60 * MINUTE)));
+      set("hours", Math.floor(left / (60 * MINUTE)) % 24);
+      set("minutes", Math.floor(left / MINUTE) % 60);
+      if (left === 0) {
+        el.querySelector("[data-countdown-label]")!.textContent = CLOSED;
+        window.clearInterval(timer);
+      }
+    };
+    const timer = window.setInterval(tick, TICK_MS);
+    tick();
+  }
+</script>
+
+<style>
+  .order-hero {
+    position: relative;
+    display: grid;
+    align-items: center;
+    min-height: clamp(520px, 78svh, 760px);
+    overflow: hidden;
+    color: #fbf6ee;
+    isolation: isolate;
+  }
+  .bg,
+  .shade {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: -1;
+  }
+  .bg { object-fit: cover; }
+  .shade {
+    background:
+      linear-gradient(90deg, rgb(20 14 10 / 0.88) 0%, rgb(20 14 10 / 0.65) 45%, rgb(20 14 10 / 0.25) 100%),
+      linear-gradient(0deg, rgb(20 14 10 / 0.6), transparent 40%);
+  }
+  .content { padding-block: var(--space-6); }
+  .eyebrow { color: var(--color-highlight); }
+  h1 {
+    font-size: clamp(2.8rem, 7vw, 5.5rem);
+    line-height: 0.95;
+    text-transform: uppercase;
+    margin-bottom: var(--space-4);
+    max-width: 12ch;
+  }
+  .accent { color: var(--color-highlight); }
+  .next {
+    font-size: clamp(1.15rem, 2.2vw, 1.5rem);
+    margin-bottom: var(--space-3);
+  }
+  .next strong {
+    display: block;
+    font-family: var(--font-display);
+    font-weight: 400;
+    font-size: clamp(1.6rem, 3.4vw, 2.4rem);
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+  }
+
+  .countdown-label { margin-bottom: var(--space-2); font-size: var(--text-base); opacity: 0.9; }
+  .countdown-boxes { display: flex; gap: var(--space-2); }
+  .box {
+    display: grid;
+    justify-items: center;
+    min-width: 5.5rem;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid rgb(251 246 238 / 0.35);
+    border-radius: var(--radius);
+    background: rgb(20 14 10 / 0.45);
+    backdrop-filter: blur(4px);
+  }
+  .value {
+    font-family: var(--font-display);
+    font-size: clamp(2.2rem, 5vw, 3.2rem);
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+  .unit { font-size: var(--text-sm); text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.85; }
+  .deadline { margin-top: var(--space-2); font-size: var(--text-sm); opacity: 0.8; }
+
+  .ctas { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
+  .btn--big { font-size: 1.15rem; padding: 0.8em 1.6em; }
+  .btn--light {
+    background: transparent;
+    color: #fbf6ee;
+    border-color: rgb(251 246 238 / 0.7);
+  }
+  .btn--light:hover { color: #fbf6ee; background: rgb(251 246 238 / 0.12); }
+
+  @media (max-width: 600px) {
+    .shade { background: rgb(20 14 10 / 0.72); }
+    .box { min-width: 0; flex: 1; padding-inline: var(--space-2); }
+  }
+</style>
