@@ -49,9 +49,8 @@ export const pillars = [
 // Header navigation. Add a Markdown file in src/content/pages/ and list it here.
 // `match` marks the item as current on related pages too.
 export const nav: { label: string; href: string; match?: string[] }[] = [
-  { label: "Food", href: "/food", match: ["/products", "/markets"] },
-  { label: "Events", href: "/gather" },
+  { label: "Order", href: "/order" },
+  { label: "Farmers Markets", href: "/markets" },
   { label: "Farm Stays", href: "/stay" },
-  { label: "About", href: "/about" },
   { label: "Contact", href: "/contact" },
 ];
