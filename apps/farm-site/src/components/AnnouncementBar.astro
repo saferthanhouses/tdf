@@ -1,0 +1,51 @@
+---
+// A one-line notice across the top of every page, from `announcement` in site.config.
+// Hidden on the page it links to, and when `announcement` is null.
+import { announcement } from "@/site.config";
+
+const path = Astro.url.pathname.replace(/\/$/, "") || "/";
+const show = announcement !== null && path !== announcement.href;
+---
+
+{
+  show && announcement && (
+    <div class="announcement" role="region" aria-label="Announcement">
+      <p class="container">
+        <span>{announcement.text}</span>
+        <a href={announcement.href}>{announcement.linkText} →</a>
+      </p>
+    </div>
+  )
+}
+
+<style>
+  .announcement {
+    background: var(--color-highlight);
+    color: #1c1510;
+    text-shadow: none;
+  }
+  .announcement p {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: baseline;
+    gap: 0.25em 0.75em;
+    margin: 0;
+    padding-block: 0.5rem;
+    font-size: var(--text-sm);
+    font-weight: 600;
+    line-height: 1.3;
+    text-align: center;
+  }
+  .announcement a {
+    color: inherit;
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+    white-space: nowrap;
+  }
+  .announcement a:hover { text-decoration-thickness: 2px; }
+  @media (max-width: 480px) {
+    .announcement p { font-size: 0.8rem; padding-block: 0.4rem; }
+  }
+</style>

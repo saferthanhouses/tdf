@@ -1,5 +1,6 @@
 ---
 import { site, nav } from "@/site.config";
+import AnnouncementBar from "./AnnouncementBar.astro";
 
 const path = Astro.url.pathname.replace(/\/$/, "") || "/";
 const isActive = (item: (typeof nav)[number]) =>
@@ -11,6 +12,7 @@ const nameLines = split > 0 ? [site.name.slice(0, split), site.name.slice(split 
 ---
 
 <header class="site-header">
+  <AnnouncementBar />
   <div class="container bar">
     <a class="brand" href="/" aria-label={site.name}>
       <!-- Logo + name: the usual brand, on the solid header -->

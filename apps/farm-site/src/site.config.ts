@@ -11,6 +11,14 @@ export const site = {
   certifications: [],
 };
 
+// The notice in the bar across the top of every page (not shown on the page it links to).
+// Set to null to hide the bar.
+export const announcement: { text: string; linkText: string; href: string } | null = {
+  text: "Winter deliveries are now live!",
+  linkText: "Order for local pickup",
+  href: "/order",
+};
+
 // Header navigation. Add a Markdown file in src/content/pages/ and list it here.
 // `match` marks the item as current on related pages too.
 export const nav: { label: string; href: string; match?: string[] }[] = [
