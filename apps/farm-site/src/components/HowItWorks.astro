@@ -1,6 +1,6 @@
 ---
-// "How it works" on /order: the four steps from ordering to pickup as a big progress bar, a box
-// under each step. Becomes a vertical timeline on phones.
+// "How it works" on /order: the four steps from ordering to pickup as a progress bar of outlined
+// counters, a box under each step. Becomes a vertical timeline on phones.
 import { dollars } from "@/lib/order";
 
 interface Props {
@@ -37,10 +37,6 @@ const STEPS = [
     <header class="head">
       <p class="eyebrow">How it works</p>
       <h2 id={`${id}-title`}>From the farm to your stop in four steps</h2>
-      <p class="pilot">
-        This is a pilot: we're planning one run in <strong>mid-December</strong> and one in{" "}
-        <strong>mid-January</strong>. If they go well, we'll keep going.
-      </p>
     </header>
 
     <ol class="steps">
@@ -70,14 +66,13 @@ const STEPS = [
     background: var(--color-surface-alt, var(--color-surface));
     border-bottom: 1px solid var(--color-border);
   }
-  .head { max-width: var(--prose-width); margin-bottom: var(--space-5); }
-  .head h2 { font-size: clamp(1.8rem, 3.6vw, 2.6rem); text-transform: uppercase; }
-  .pilot { color: var(--color-text-muted); font-size: var(--text-lg); }
-  .pilot strong { color: var(--color-text); }
+  .head { max-width: var(--prose-width); margin-bottom: var(--space-4); }
+  .head h2 { font-size: clamp(1.6rem, 3vw, 2.2rem); text-transform: uppercase; margin: 0; }
 
-  /* The bar: four big numbered dots on one line, a box under each */
+  /* The bar: four numbered counters on a thin line, a box under each */
   .steps {
-    --dot: 4rem;
+    --dot: 2.75rem;
+    --line: 2px;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: var(--space-3);
@@ -89,13 +84,12 @@ const STEPS = [
   .steps::before {
     content: "";
     position: absolute;
-    top: calc(var(--dot) / 2 - 3px);
+    top: calc(var(--dot) / 2 - var(--line) / 2);
     left: 12.5%;
     right: 12.5%;
-    height: 6px;
-    border-radius: 3px;
-    background: linear-gradient(90deg, var(--color-primary), var(--color-highlight));
-    opacity: 0.85;
+    height: var(--line);
+    background: var(--color-primary);
+    opacity: 0.45;
   }
   /* A column: the dot, then a box that grows, so every box starts and ends level */
   .step {
@@ -105,34 +99,37 @@ const STEPS = [
     gap: var(--space-3);
     position: relative;
   }
+  /* Outlined: a coloured ring and number, filled with the section's colour so the line stops at it */
   .num {
     display: grid;
     place-items: center;
     width: var(--dot);
     height: var(--dot);
     border-radius: 50%;
-    background: var(--color-primary);
-    color: var(--color-primary-contrast);
+    border: 2px solid var(--color-primary);
+    background: var(--color-surface-alt, var(--color-surface));
+    color: var(--color-primary);
     font-family: var(--font-display);
-    font-size: 2rem;
-    box-shadow: 0 0 0 6px var(--color-surface-alt, var(--color-surface));
+    font-size: 1.35rem;
+    line-height: 1;
+    position: relative;
   }
   .card {
     flex: 1;
     width: 100%;
     padding: var(--space-3) var(--space-4) var(--space-4);
     border: 1px solid var(--color-border);
-    border-top: 4px solid var(--color-primary);
+    border-top: 2px solid var(--color-primary);
     border-radius: var(--radius);
     background: var(--color-bg);
     text-align: center;
   }
-  .card h3 { font-size: 1.4rem; text-transform: uppercase; margin-bottom: var(--space-2); }
-  .card p { margin: 0; font-size: 1.05rem; }
+  .card h3 { font-size: 1.15rem; text-transform: uppercase; letter-spacing: 0.02em; margin-bottom: var(--space-2); }
+  .card p { margin: 0; color: var(--color-text-muted); }
 
   /* Phones: a vertical timeline */
   @media (max-width: 760px) {
-    .steps { --dot: 3rem; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+    .steps { --dot: 2.25rem; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
     /* One line per gap, from each dot down to the next, so it stops at the last dot */
     .steps::before { display: none; }
     .step:not(:last-child)::after {
@@ -140,12 +137,13 @@ const STEPS = [
       position: absolute;
       top: var(--dot);
       bottom: calc(-1 * var(--space-3));
-      left: calc(var(--dot) / 2 - 3px);
-      width: 6px;
-      background: linear-gradient(180deg, var(--color-primary), var(--color-highlight));
+      left: calc(var(--dot) / 2 - var(--line) / 2);
+      width: var(--line);
+      background: var(--color-primary);
+      opacity: 0.45;
     }
     .step { display: grid; grid-template-columns: var(--dot) minmax(0, 1fr); justify-items: start; align-items: start; }
-    .num { font-size: 1.5rem; }
+    .num { font-size: 1.1rem; }
     .card { text-align: left; }
   }
 </style>
