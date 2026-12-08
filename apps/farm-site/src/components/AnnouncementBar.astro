@@ -1,19 +1,43 @@
 ---
-// A one-line notice across the top of every page, from `announcement` in site.config.
+// A notice across the top of every page, from `announcement` in site.config: the message and its
+// link, repeated in a ticker that scrolls across the content area and wraps round.
 // Hidden on the page it links to, and when `announcement` is null.
 import { announcement } from "@/site.config";
 
 const path = Astro.url.pathname.replace(/\/$/, "") || "/";
 const show = announcement !== null && path !== announcement.href;
+
+// Copies per group: enough that one group is wider than the content area, so the loop is seamless.
+// The track holds two identical groups and slides left by one group's width, then starts over.
+const REPEATS = 4;
+const GROUPS = 2;
 ---
 
 {
   show && announcement && (
     <div class="announcement" role="region" aria-label="Announcement">
-      <p class="container">
-        <span>{announcement.text}</span>
-        <a href={announcement.href}>{announcement.linkText} →</a>
-      </p>
+      <div class="container">
+        <div class="ticker">
+          <div class="track">
+            {Array.from({ length: GROUPS }, (_, g) => (
+              <ul class="group">
+                {Array.from({ length: REPEATS }, (_, i) => {
+                  // Screen readers and keyboards get the first copy only
+                  const copy = g > 0 || i > 0;
+                  return (
+                    <li aria-hidden={copy ? "true" : undefined}>
+                      <span>{announcement.text}</span>
+                      <a href={announcement.href} tabindex={copy ? -1 : undefined}>
+                        {announcement.linkText} →
+                      </a>
+                    </li>
+                  );
+                })}
+              </ul>
+            ))}
+          </div>
+        </div>
+      </div>
     </div>
   )
 }
@@ -23,29 +47,69 @@ const show = announcement !== null && path !== announcement.href;
     background: var(--color-highlight);
     color: #1c1510;
     text-shadow: none;
-  }
-  .announcement p {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    align-items: baseline;
-    gap: 0.25em 2.5em;
-    margin: 0;
-    padding-block: 0.55rem;
     font-size: 1.05rem;
     font-weight: 600;
     line-height: 1.3;
-    text-align: center;
+  }
+  /* The ticker runs within the content area, fading out at both ends */
+  .ticker {
+    overflow: hidden;
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent);
+    mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent);
+  }
+  .track {
+    display: flex;
+    width: max-content;
+    animation: ticker 40s linear infinite;
+  }
+  /* Hovering or tabbing to the link stops it so it's easy to click */
+  .ticker:hover .track,
+  .ticker:focus-within .track {
+    animation-play-state: paused;
+  }
+  @keyframes ticker {
+    to { transform: translateX(-50%); }
+  }
+  .group {
+    display: flex;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .group li {
+    display: flex;
+    align-items: baseline;
+    gap: 0.6em;
+    padding-block: 0.55rem;
+    white-space: nowrap;
+  }
+  /* A small mark between copies */
+  .group li::after {
+    content: "✦";
+    margin-inline: 1.75em;
+    font-size: 0.7em;
+    opacity: 0.55;
   }
   .announcement a {
     color: inherit;
     font-weight: 700;
     text-decoration: underline;
     text-underline-offset: 0.2em;
-    white-space: nowrap;
   }
   .announcement a:hover { text-decoration-thickness: 2px; }
+
   @media (max-width: 480px) {
-    .announcement p { font-size: 0.85rem; padding-block: 0.45rem; column-gap: 1em; }
+    .announcement { font-size: 0.9rem; }
+    .group li { padding-block: 0.45rem; }
+  }
+
+  /* No motion: one still, centred copy */
+  @media (prefers-reduced-motion: reduce) {
+    .ticker { -webkit-mask-image: none; mask-image: none; }
+    .track { animation: none; width: auto; justify-content: center; }
+    .group + .group,
+    .group li:not(:first-child) { display: none; }
+    .group li { white-space: normal; flex-wrap: wrap; justify-content: center; }
+    .group li::after { content: none; }
   }
 </style>
