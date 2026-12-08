@@ -29,10 +29,10 @@ const show = announcement !== null && path !== announcement.href;
     flex-wrap: wrap;
     justify-content: center;
     align-items: baseline;
-    gap: 0.25em 0.75em;
+    gap: 0.25em 2.5em;
     margin: 0;
-    padding-block: 0.5rem;
-    font-size: var(--text-sm);
+    padding-block: 0.55rem;
+    font-size: 1.05rem;
     font-weight: 600;
     line-height: 1.3;
     text-align: center;
@@ -46,6 +46,6 @@ const show = announcement !== null && path !== announcement.href;
   }
   .announcement a:hover { text-decoration-thickness: 2px; }
   @media (max-width: 480px) {
-    .announcement p { font-size: 0.8rem; padding-block: 0.4rem; }
+    .announcement p { font-size: 0.85rem; padding-block: 0.45rem; column-gap: 1em; }
   }
 </style>
