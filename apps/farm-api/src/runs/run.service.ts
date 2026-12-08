@@ -1,10 +1,11 @@
 // Delivery runs, their stops and menus: the rules the admin enforces. Owns the transactions and
 // locks; queries are in the repository.
 import type { Kysely } from 'kysely'
-import type { Database, RunStatus } from '../database.js'
+import type { Database, RunMessageKind, RunStatus } from '../database.js'
 import type { MenuRow } from '../menu/snapshot.js'
 import { MAX_INSTRUCTIONS, type RunInput, type StopInput } from './run.dto.js'
 import { toMenuItemRows, toRunValues, toStopValues } from './run.mapper.js'
+import { queueRunMessages } from '../notifications/notification.service.js'
 import * as repo from './run.repository.js'
 
 type Db = Kysely<Database>
@@ -31,6 +32,8 @@ const ERRORS = {
 const notEditable = (status: string, what: string) =>
 	`This run is ${status}: its ${what} can't change`
 const menuFixed = (status: string) => `This run is ${status}: its menu can't change`
+const notOpen = (status: string) => `This run is ${status}: only an open run can close`
+export const CLOSE_INTERVAL_MS = 60_000
 const stopHasOrders = (name: string) => `${name} has orders, so it can't be deleted`
 const pickupBeforeDeadline = (name: string) =>
 	`Pickup at ${name} would start before the order deadline: ordering must close first`
@@ -200,4 +203,62 @@ export async function openRun(db: Db, runId: number, rows: MenuRow[], now = new 
 		await repo.replaceMenu(trx, runId, toMenuItemRows(runId, rows))
 		await repo.updateRunRow(trx, runId, { status: 'open', opened_at: run.opened_at ?? now })
 	})
+}
+
+// --- Closing
+
+// Closes the run: no more orders, and the owner is owed its pick list, plus a warning if no run is
+// left taking orders. In the transaction that closes it, so neither email can be lost.
+async function close(trx: Db, run: { id: number }, now: Date) {
+	await repo.updateRunRow(trx, run.id, { status: 'closed', closed_at: now })
+	const kinds: RunMessageKind[] = ['pick_list']
+	if (!(await repo.hasOpenRun(trx, now))) kinds.push('no_open_run')
+	await queueRunMessages(trx, run.id, kinds, now)
+}
+
+// Every open run whose deadline has passed. Returns how many closed.
+export async function closeDueRuns(db: Db, now = new Date()) {
+	return db.transaction().execute(async trx => {
+		const due = await repo.lockDueRuns(trx, now)
+		for (const run of due) await close(trx, run, now)
+		return due.length
+	})
+}
+
+// "Close ordering now" in the admin, before the deadline
+export async function closeRun(db: Db, runId: number, now = new Date()) {
+	await db.transaction().execute(async trx => {
+		const run = await repo.lockRun(trx, runId)
+		if (!run) throw new RunError(ERRORS.noRun)
+		if (run.status !== 'open') throw new RunError(notOpen(run.status))
+		await close(trx, run, now)
+	})
+}
+
+// Every minute: close what's due, then let the emails go. Rounds never overlap.
+export function createRunCloser({ db, onClosed }: { db: Db; onClosed: () => void }) {
+	let running = false
+	async function tick() {
+		if (running) return
+		running = true
+		try {
+			const closed = await closeDueRuns(db)
+			if (closed) {
+				console.log(`closed ${closed} run(s) at their deadline`)
+				onClosed()
+			}
+		} catch (err) {
+			console.error('closing runs failed:', err)
+		} finally {
+			running = false
+		}
+	}
+	return {
+		tick,
+		start(intervalMs = CLOSE_INTERVAL_MS) {
+			void tick()
+			const timer = setInterval(tick, intervalMs)
+			return () => clearInterval(timer)
+		},
+	}
 }

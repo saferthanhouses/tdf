@@ -9,6 +9,10 @@ import { loadOrderingConfig, paymentsForBrowser } from './src/orders/order.confi
 import { currentMenu, OrderError, placeOrder } from './src/orders/order.service.js'
 import { squareCharge } from './src/orders/payments.js'
 import { squareSoldOutCheck } from './src/orders/sold-out.js'
+import { createRunCloser } from './src/runs/run.service.js'
+import type { WebhookDeps } from './src/sold-out/sold-out.controller.js'
+import { loadWebhookConfig } from './src/sold-out/sold-out.config.js'
+import { createSoldOutSync } from './src/sold-out/sold-out.service.js'
 import { squareClient } from './src/square/client.js'
 import { subscribe, unsubscribe } from './src/subscribers.js'
 
@@ -27,8 +31,12 @@ if (!emailReady) {
 	console.warn(`emails aren't set up (missing ${email.missing.join(', ')}): they're skipped`)
 }
 
+// Runs close at their deadline (checked every minute), queuing the owner's pick list
+createRunCloser({ db, onClosed: delivery.kick }).start()
+
 const ordering = loadOrderingConfig()
 let orderingDeps: OrderingDeps | undefined
+let squareWebhook: WebhookDeps | undefined
 if (ordering.enabled) {
 	const square = 'missing' in ordering.square ? undefined : ordering.square
 	const client = square && squareClient({ token: square.token, environment: square.environment })
@@ -52,9 +60,25 @@ if (ordering.enabled) {
 		const missing = ordering.square.missing.join(', ')
 		console.warn(`ordering is on but Square isn't set up (missing ${missing}): orders are refused`)
 	}
+
+	// Sold-out on /order follows Square: every 10 minutes, and straight away on Square's webhook
+	if (square && client) {
+		const soldOut = createSoldOutSync({
+			db,
+			check: squareSoldOutCheck(client, square.locationId),
+		})
+		soldOut.start()
+		const webhook = loadWebhookConfig()
+		if (webhook && !('missing' in webhook)) {
+			squareWebhook = { ...webhook, onCatalogChange: soldOut.kick }
+		} else {
+			const missing = webhook ? ` (missing ${webhook.missing.join(', ')})` : ''
+			console.warn(`Square's webhook isn't set up${missing}: sold-out syncs every 10 minutes`)
+		}
+	}
 }
 
-const app = createApp({ subscribe, unsubscribe, ordering: orderingDeps })
+const app = createApp({ subscribe, unsubscribe, ordering: orderingDeps, squareWebhook })
 
 serve({ fetch: app.fetch, port: env.PORT }, info => {
 	const state = ordering.enabled ? 'on' : 'off'

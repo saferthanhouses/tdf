@@ -114,6 +114,14 @@ export interface DailySummaryTable extends DeliveryColumns {
 	day: ColumnType<string, string, never>
 }
 
+export type RunMessageKind = 'pick_list' | 'no_open_run'
+
+// The owner's emails about a run: its pick list when it closes, and a warning if none is left open
+export interface RunMessageTable extends DeliveryColumns {
+	run_id: number
+	kind: RunMessageKind
+}
+
 export interface Database {
 	subscriber: SubscriberTable
 	delivery_runs: DeliveryRunTable
@@ -123,6 +131,7 @@ export interface Database {
 	order_lines: OrderLineTable
 	order_messages: OrderMessageTable
 	daily_summaries: DailySummaryTable
+	run_messages: RunMessageTable
 }
 
 export function createDb(config: pg.PoolConfig) {

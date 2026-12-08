@@ -11,6 +11,7 @@ import type {
 	MenuItem,
 	OrderInput,
 	OrderMenu,
+	PickList,
 	PlacedOrder,
 	RunOrders,
 } from './order.dto.js'
@@ -121,6 +122,10 @@ export function toPlacedOrder({ order, lines }: OrderWithLines): PlacedOrder {
 
 const estimate = (cents: number, byWeight: boolean) => `${byWeight ? '~' : ''}${dollars(cents)}`
 
+// "Lamb leg (Bone-in)"; Square's "Regular" (an item's only variation) isn't worth showing
+const lineName = (l: { item_name: string; variation_name: string }) =>
+	`${l.item_name}${l.variation_name === DEFAULT_VARIATION ? '' : ` (${l.variation_name})`}`
+
 function toAdminOrder(
 	order: RunOrderRow,
 	lines: RunOrderLineRow[],
@@ -137,7 +142,7 @@ function toAdminOrder(
 		phone: order.phone,
 		stopName: order.stop_name,
 		lines: lines.map(l => ({
-			text: `${l.qty} × ${l.item_name}${l.variation_name === DEFAULT_VARIATION ? '' : ` (${l.variation_name})`}`,
+			text: `${l.qty} × ${lineName(l)}`,
 			totalText: estimate(l.est_price_cents * l.qty, l.pricing === 'per_lb'),
 		})),
 		estTotalText: estimate(order.est_total_cents, byWeight),
@@ -192,4 +197,56 @@ export function toOrderLineRows(lines: OrderInput['lines'], menu: Map<string, Me
 			est_price_cents: m.est_price_cents,
 		}
 	})
+}
+
+// --- The pick list
+
+type RunRow = Selectable<DeliveryRunTable>
+type StopRow = Selectable<StopTable>
+
+export function toPickList(
+	run: RunRow,
+	stops: StopRow[],
+	orders: RunOrderRow[],
+	lines: RunOrderLineRow[],
+): PickList {
+	const confirmed = orders.filter(o => o.status === 'confirmed')
+	const ids = new Set(confirmed.map(o => o.id))
+	const picked = lines.filter(l => ids.has(l.order_id)) // already in menu order
+	const runOrders = toRunOrders(confirmed, picked, [])
+
+	const items: PickList['items'] = []
+	for (const l of picked) {
+		const name = lineName(l)
+		const item = items.find(i => i.name === name)
+		if (item) item.qty += l.qty
+		else items.push({ name, qty: l.qty, byWeight: l.pricing === 'per_lb' })
+	}
+
+	const byWeight = picked.some(l => l.pricing === 'per_lb')
+	const balanceCents = confirmed.reduce(
+		(sum, o) => sum + Math.max(o.est_total_cents - o.deposit_cents, 0),
+		0,
+	)
+	return {
+		runId: run.id,
+		runName: run.name,
+		deadlineText: formatNy(run.order_deadline),
+		items,
+		stops: stops.map(s => ({
+			name: s.name,
+			address: s.address,
+			instructions: s.instructions,
+			windowText: formatWindow(s.pickup_start, s.pickup_end),
+			orders: runOrders.confirmed.filter(o => confirmed.find(c => c.id === o.id)?.stop_id === s.id),
+		})),
+		totals: {
+			...runOrders.totals,
+			estTotalText: estimate(
+				confirmed.reduce((sum, o) => sum + o.est_total_cents, 0),
+				byWeight,
+			),
+			balanceText: estimate(balanceCents, byWeight),
+		},
+	}
 }

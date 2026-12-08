@@ -249,11 +249,14 @@ run "farm_square_set" {
       attr_maxqty_id        = "MAXQTY_ID"
       attr_avgweight_id     = "AVGWT_ID"
       default_deposit_cents = 2500
+      webhook_signature_key = "whsig-test"
+      webhook_url           = "https://farm.example/api/square/webhook"
     }
   }
   assert {
     condition = alltrue([
-      for line in ["\nSQUARE_ACCESS_TOKEN=EAAA-test-token\n", "\nSQUARE_ENV=sandbox\n", "\nSQUARE_ONLINE_LOCATION_ID=LONLINE\n", "\nSQUARE_APPLICATION_ID=sandbox-sq0idb-TEST\n",
+      for line in ["\nSQUARE_WEBHOOK_SIGNATURE_KEY=whsig-test\n", "\nSQUARE_WEBHOOK_URL=https://farm.example/api/square/webhook\n",
+        "\nSQUARE_ACCESS_TOKEN=EAAA-test-token\n", "\nSQUARE_ENV=sandbox\n", "\nSQUARE_ONLINE_LOCATION_ID=LONLINE\n", "\nSQUARE_APPLICATION_ID=sandbox-sq0idb-TEST\n",
         "\nSQUARE_ATTR_ORDERABLE_ID=ORDERABLE_ID\n", "\nSQUARE_ATTR_MAXQTY_ID=MAXQTY_ID\n", "\nSQUARE_ATTR_AVGWEIGHT_ID=AVGWT_ID\n",
       "\nDEFAULT_DEPOSIT_CENTS=2500\n"] :
       strcontains(local_sensitive_file.platform_env.content, line)
@@ -289,6 +292,21 @@ run "rejects_unknown_square_environment" {
       attr_orderable_id  = "ORDERABLE_ID"
       attr_maxqty_id     = "MAXQTY_ID"
       attr_avgweight_id  = "AVGWT_ID"
+    }
+  }
+  expect_failures = [var.farm_square]
+}
+
+run "rejects_webhook_key_without_url" {
+  command = plan
+  variables {
+    farm_square = {
+      access_token          = "EAAA-test-token"
+      online_location_id    = "LONLINE"
+      attr_orderable_id     = "ORDERABLE_ID"
+      attr_maxqty_id        = "MAXQTY_ID"
+      attr_avgweight_id     = "AVGWT_ID"
+      webhook_signature_key = "whsig-test"
     }
   }
   expect_failures = [var.farm_square]

@@ -273,6 +273,9 @@ function MenuTable(props: {
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+const CLOSE_NOW =
+	'Ordering closes by itself at the deadline. Close it now to stop taking orders early: the ' +
+	"pick list is emailed, and it can't be reopened."
 const LIVE_CHANGES =
 	'Ordering is open: changes show on the order page straight away. Customers who have already ' +
 	"ordered aren't told; their reminder the day before pickup has the current details."
@@ -343,10 +346,22 @@ export function RunPage(props: { run: RunDetail }) {
 				<p>
 					<a class="button" href={`${base}/orders`}>
 						Orders ({orderCount})
+					</a>{' '}
+					<a class="button" href={`${base}/pick-list`}>
+						Pick list
 					</a>
 				</p>
 			)}
 			{open && <p class="muted">{LIVE_CHANGES}</p>}
+			{open && (
+				<details>
+					<summary>Close ordering now</summary>
+					<p class="muted">{CLOSE_NOW}</p>
+					<form method="post" action={`${base}/close`}>
+						<button type="submit">Close ordering</button>
+					</form>
+				</details>
+			)}
 
 			{editable.run && (
 				<details>
