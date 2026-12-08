@@ -28,7 +28,7 @@ const MAX_RETRY_MS = 6 * 60 * 60_000
 export const DELIVERY_INTERVAL_MS = 60_000
 // The daily summary covers the 24 hours to this time, New York, and is sent then.
 const SUMMARY_TIME = '21:00'
-const NO_ACTIVITY = 'no orders or payment attempts that day'
+const NO_ACTIVITY = 'no orders, payment attempts or new subscribers that day'
 const EMAIL_NOT_SET_UP = "email isn't set up"
 const NO_SUCH_RUN = 'the run no longer exists'
 const RUN_OPEN_AGAIN = 'a run is taking orders again'
@@ -175,11 +175,21 @@ export function createMessageDelivery({
 			const placed = await repo.findOrdersPlacedBetween(db, from, until)
 			const runIds = [...new Set(placed.map(o => o.run_id))]
 			const confirmedIds = placed.filter(o => o.status === 'confirmed').map(o => o.id)
-			const [lines, totals] = await Promise.all([
+			const [lines, totals, subscribers, listSize] = await Promise.all([
 				repo.findLinesOf(db, confirmedIds),
 				repo.findRunTotals(db, runIds, until),
+				repo.findSubscribersBetween(db, from, until),
+				repo.countSubscribersAt(db, until),
 			])
-			return toDailySummaryEmail({ to: ownerEmail, until, placed, lines, totals })
+			return toDailySummaryEmail({
+				to: ownerEmail,
+				until,
+				placed,
+				lines,
+				totals,
+				subscribers,
+				listSize,
+			})
 		}
 		return send(target, due.attempts, `summary for ${due.day}`, render, `summary-${due.day}`)
 	}
@@ -206,7 +216,8 @@ export function createMessageDelivery({
 		return send(target, due.attempts, label, render, `run-${due.run_id}-${due.kind}`)
 	}
 
-	// Yesterday's and today's summaries, once their 9pm has passed: pending if anything happened,
+	// Yesterday's and today's summaries, once their 9pm has passed: pending if anything happened
+	// (orders, payment attempts or new farm updates subscribers),
 	// otherwise recorded as skipped so the day isn't checked again. (Yesterday too, in case the
 	// server was down at 9pm.)
 	async function queueDueSummaries() {
@@ -216,9 +227,13 @@ export function createMessageDelivery({
 		for (const day of [shiftDay(today, -1), today]) {
 			const { from, until } = summaryWindow(day)
 			if (at < until || (await repo.findSummary(db, day))) continue
-			const activity = await repo.findOrdersPlacedBetween(db, from, until)
-			await repo.insertSummary(db, day, at, activity.length ? null : NO_ACTIVITY)
-			if (activity.length) queued++
+			const [placed, subscribers] = await Promise.all([
+				repo.findOrdersPlacedBetween(db, from, until),
+				repo.findSubscribersBetween(db, from, until),
+			])
+			const active = placed.length > 0 || subscribers.length > 0
+			await repo.insertSummary(db, day, at, active ? null : NO_ACTIVITY)
+			if (active) queued++
 		}
 		return queued
 	}

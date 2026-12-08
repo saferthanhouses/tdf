@@ -9,6 +9,7 @@ import type { EmailMessage } from './notification.dto.js'
 import type { PickList } from '../orders/order.dto.js'
 import type {
 	findLinesOf,
+	NewSubscriberRow,
 	OrderForMessage,
 	PlacedOrderRow,
 	RunForMessage,
@@ -65,7 +66,8 @@ const pickupText = (order: OrderForMessage) => formatWindow(order.pickup_start, 
 
 // --- HTML pieces (a single column with inline styles: what email clients render reliably)
 
-export const paragraph = (html: string, style = '') => `<p style="margin:0 0 14px;${style}">${html}</p>`
+export const paragraph = (html: string, style = '') =>
+	`<p style="margin:0 0 14px;${style}">${html}</p>`
 
 export function htmlEmail(heading: string, sections: string[]) {
 	return [
@@ -217,7 +219,12 @@ export interface DailySummaryData {
 	placed: PlacedOrderRow[] // orders placed in those 24 hours, any outcome
 	lines: Awaited<ReturnType<typeof findLinesOf>> // the new orders' lines
 	totals: RunTotalsRows // each run's confirmed orders up to `until`
+	subscribers: NewSubscriberRow[] // farm updates signups in those 24 hours
+	listSize: number // everyone on the farm updates list at `until`
 }
+
+// "jo@example.com (from /markets)"
+const subscriberLine = (s: NewSubscriberRow) => `${s.email}${s.source ? ` (from ${s.source})` : ''}`
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 const UNPAID_LABELS: Record<string, string> = {
@@ -276,10 +283,21 @@ export function toDailySummaryEmail(data: DailySummaryData): EmailMessage {
 	const unpaid = data.placed.length - confirmed
 	const runIds = [...new Set(data.placed.map(o => o.run_id))]
 	const sections = runIds.map(id => runSection(data, id))
-	const heading = `Orders for ${day}`
+	// A day with only new subscribers is about them, not about (no) orders
+	const hasOrders = data.placed.length > 0
+	const newSubs = data.subscribers.length
+	const heading = hasOrders ? `Orders for ${day}` : `New subscribers for ${day}`
 	const unpaidText = unpaid ? `, and ${plural(unpaid, 'payment')} that didn't go through` : ''
-	const intro = `${plural(confirmed, 'new order')} in the 24 hours to 9pm${unpaidText}.`
-	const footer = 'Contact details and each order in full: the Orders page in the farm admin.'
+	const ordersIntro = `${plural(confirmed, 'new order')} in the 24 hours to 9pm${unpaidText}.`
+	const subsIntro = `${plural(newSubs, 'new farm updates subscriber')} in the 24 hours to 9pm.`
+	const intro = hasOrders ? ordersIntro : subsIntro
+	const footer = hasOrders
+		? 'Contact details and each order in full: the Orders page in the farm admin.'
+		: ''
+	const subsHeading = `New farm updates subscribers (${newSubs})`
+	const people = data.listSize === 1 ? 'person' : 'people'
+	const listSizeText = `${data.listSize} ${people} on the list in all.`
+	const subscriberLines = data.subscribers.map(subscriberLine)
 
 	const list = (items: string[]) =>
 		`<ul style="margin:0 0 14px;padding-left:20px;">${items.map(listItem).join('')}</ul>`
@@ -302,7 +320,12 @@ export function toDailySummaryEmail(data: DailySummaryData): EmailMessage {
 					: '',
 			].join(''),
 		),
-		paragraph(escapeHtml(footer), 'font-size:13px;color:#6b625a;'),
+		newSubs
+			? `<h2 style="font-size:17px;margin:22px 0 10px;">${escapeHtml(subsHeading)}</h2>` +
+				list(subscriberLines) +
+				paragraph(escapeHtml(listSizeText))
+			: '',
+		footer ? paragraph(escapeHtml(footer), 'font-size:13px;color:#6b625a;') : '',
 	])
 	const text = textBlock([
 		heading,
@@ -319,14 +342,20 @@ export function toDailySummaryEmail(data: DailySummaryData): EmailMessage {
 			...(s.stopsText ? [`By stop: ${s.stopsText}`] : []),
 			...(s.items.length ? ['To prepare:', ...s.items.map(i => `- ${i}`)] : []),
 		]),
-		'',
-		footer,
+		...(newSubs
+			? ['', `${subsHeading}:`, ...subscriberLines.map(l => `- ${l}`), listSizeText]
+			: []),
+		...(footer ? ['', footer] : []),
 	])
 
-	const subjectExtra = unpaid ? `, ${unpaid} didn't go through` : ''
+	const unpaidExtra = unpaid ? `, ${unpaid} didn't go through` : ''
+	const subsExtra = newSubs ? `, ${plural(newSubs, 'new subscriber')}` : ''
+	const subject = hasOrders
+		? `Orders for ${day}: ${confirmed} new${unpaidExtra}${subsExtra}`
+		: `New subscribers for ${day}: ${newSubs}`
 	return {
 		to: data.to,
-		subject: `Orders for ${day}: ${confirmed} new${subjectExtra}`,
+		subject,
 		html,
 		text,
 	}
