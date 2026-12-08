@@ -1,5 +1,6 @@
 ---
 import PageLayout from "@/layouts/PageLayout.astro";
+import ContactForm from "@/components/ContactForm.astro";
 import { site } from "@/site.config";
 ---
 
@@ -8,21 +9,50 @@ import { site } from "@/site.config";
   eyebrow="Say hello"
   lede="Questions bulk orders, farm pickup or just want to say hi? Drop us a line below:"
 >
-  <div class="prose">
-    <p>
-      Email: <a href={`mailto:${site.email}`}>{site.email}</a>
-    </p>
-    {site.instagram && (
-      <p>
-        Instagram: <a href={site.instagram}>{site.instagram.replace(/^https?:\/\//, "")}</a>
-      </p>
-    )}
-    <p>{site.address}</p>
-    <!--
-      Want a form? Easiest options for a static site:
-      - Netlify Forms: add `data-netlify="true"` to a <form> (when hosted on Netlify)
-      - Formspree / Basin: point the form's action at their endpoint
-      - Later: an Astro server endpoint (src/pages/api/contact.ts) once you add an adapter
-    -->
+  <div class="contact">
+    <ContactForm />
+
+    <aside class="details" aria-label="Other ways to reach us">
+      <h2>Other ways to reach us</h2>
+      <dl>
+        <dt>Email</dt>
+        <dd><a href={`mailto:${site.email}`}>{site.email}</a></dd>
+        {
+          site.instagram && (
+            <>
+              <dt>Instagram</dt>
+              <dd>
+                <a href={site.instagram}>{site.instagram.replace(/^https?:\/\//, "")}</a>
+              </dd>
+            </>
+          )
+        }
+        <dt>The farm</dt>
+        <dd>{site.address}</dd>
+      </dl>
+    </aside>
   </div>
 </PageLayout>
+
+<style>
+  .contact {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    gap: var(--space-5);
+    align-items: start;
+  }
+  .details h2 { font-size: var(--text-lg); text-transform: uppercase; margin: 0 0 var(--space-3); }
+  .details dl { margin: 0; display: grid; gap: var(--space-1); }
+  .details dt {
+    font-family: var(--font-display);
+    font-size: var(--text-sm);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--color-text-muted);
+  }
+  .details dd { margin: 0 0 var(--space-3); overflow-wrap: anywhere; }
+
+  @media (max-width: 860px) {
+    .contact { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>
