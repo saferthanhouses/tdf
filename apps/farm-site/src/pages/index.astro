@@ -1,17 +1,10 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
-import ProductCard from "@/components/ProductCard.astro";
 import MarketSchedule from "@/components/MarketSchedule.astro";
 import HeroCarousel from "@/components/HeroCarousel.astro";
-import ProductShowcase from "@/components/ProductShowcase.astro";
 import InterestCTA from "@/components/InterestCTA.astro";
 import EmailSignup from "@/components/EmailSignup.astro";
-import { getCollection } from "astro:content";
 import { site } from "@/site.config";
-
-const featured = (await getCollection("products", (p) => p.data.featured))
-  .sort((a, b) => a.data.order - b.data.order)
-  .slice(0, 3);
 
 const HERO_SUBTITLE =
   "A Catskills Hill Farm serving humanely raised meat and eggs at Farmers Markets and for Delivery";
@@ -39,11 +32,6 @@ const HERO_SUBTITLE =
 		<p class="lede">This year, we're opening up the farm with a set of unique farm-stay experiences, events and workshops to spread our love of the farm and the hillside to the wider community.</p>
       </header>
     </div>
-
-	<div class="container">
-		<h2>Our Products</h2>
-	</div>
-    <ProductShowcase />
 
     <div class="container signup-row">
       <EmailSignup />
