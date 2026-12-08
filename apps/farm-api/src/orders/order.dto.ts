@@ -70,6 +70,7 @@ export interface MenuVariation {
 export interface MenuItem {
 	squareItemId: string
 	name: string
+	category: string | null // the heading it's listed under; null: none ("Other")
 	description: string | null
 	imageUrls: string[]
 	variations: MenuVariation[]

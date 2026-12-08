@@ -14,6 +14,7 @@ const row = (id: string, sort: number): MenuRow => ({
 	squareVariationId: id,
 	itemName: id,
 	variationName: 'Regular',
+	category: null,
 	description: null,
 	imageUrls: [],
 	pricing: 'fixed',

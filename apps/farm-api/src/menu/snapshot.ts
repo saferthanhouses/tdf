@@ -50,6 +50,10 @@ const item = z.object({
 		description: z.string().optional(), // deprecated, kept as a fallback
 		image_ids: z.array(z.string()).optional(),
 		is_archived: z.boolean().optional(),
+		// The item's main category; else the first of its categories; else the deprecated single one
+		reporting_category: z.object({ id: z.string() }).loose().optional(),
+		categories: z.array(z.object({ id: z.string() }).loose()).optional(),
+		category_id: z.string().optional(),
 		variations: z.array(variation).optional(),
 	}),
 })
@@ -61,10 +65,16 @@ const measurementUnit = z.object({
 		measurement_unit: z.object({ weight_unit: z.string().optional() }).loose(),
 	}),
 })
+const category = z.object({
+	id: z.string(),
+	type: z.literal('CATEGORY'),
+	is_deleted: z.boolean().optional(),
+	category_data: z.object({ name: z.string().optional() }).loose(),
+})
 const anyObject = z.object({ type: z.string() }).loose()
 
 // The catalog object types a snapshot needs.
-export const SNAPSHOT_TYPES = ['ITEM', 'IMAGE', 'MEASUREMENT_UNIT']
+export const SNAPSHOT_TYPES = ['ITEM', 'IMAGE', 'MEASUREMENT_UNIT', 'CATEGORY']
 
 type SquareObject = z.infer<typeof variation> | z.infer<typeof item>
 
@@ -80,6 +90,7 @@ export interface MenuRow {
 	squareVariationId: string
 	itemName: string
 	variationName: string
+	category: string | null // the Square category it's listed under on /order; null: none
 	description: string | null
 	imageUrls: string[]
 	pricing: 'fixed' | 'per_lb'
@@ -136,6 +147,7 @@ export function buildSnapshot(rawObjects: unknown[], config: SnapshotConfig, now
 	const squareItems: z.infer<typeof item>[] = []
 	const imageUrls = new Map<string, string>()
 	const weightUnits = new Map<string, string | undefined>()
+	const categoryNames = new Map<string, string>()
 	for (const raw of rawObjects) {
 		const { type } = anyObject.parse(raw)
 		if (type === 'ITEM') squareItems.push(item.parse(raw))
@@ -145,7 +157,15 @@ export function buildSnapshot(rawObjects: unknown[], config: SnapshotConfig, now
 		} else if (type === 'MEASUREMENT_UNIT') {
 			const unit = measurementUnit.parse(raw)
 			weightUnits.set(unit.id, unit.measurement_unit_data.measurement_unit.weight_unit)
+		} else if (type === 'CATEGORY') {
+			const c = category.parse(raw)
+			const name = c.category_data.name?.trim()
+			if (!c.is_deleted && name) categoryNames.set(c.id, name)
 		}
+	}
+	const categoryOf = (data: z.infer<typeof item>['item_data']) => {
+		const id = data.reporting_category?.id ?? data.categories?.[0]?.id ?? data.category_id
+		return (id && categoryNames.get(id)) || null
 	}
 
 	const kept: (Omit<MenuRow, 'sort'> & { ordinal: number })[] = []
@@ -156,6 +176,7 @@ export function buildSnapshot(rawObjects: unknown[], config: SnapshotConfig, now
 		if (it.is_deleted || !data.name) continue
 		const itemName = data.name
 		const description = (data.description_plaintext ?? data.description ?? '').trim() || null
+		const itemCategory = categoryOf(data)
 
 		for (const v of data.variations ?? []) {
 			if (v.is_deleted) continue
@@ -226,6 +247,7 @@ export function buildSnapshot(rawObjects: unknown[], config: SnapshotConfig, now
 				squareVariationId: v.id,
 				itemName,
 				variationName,
+				category: itemCategory,
 				description,
 				imageUrls: (data.image_ids ?? []).flatMap(id => imageUrls.get(id) ?? []),
 				pricing,
@@ -239,9 +261,12 @@ export function buildSnapshot(rawObjects: unknown[], config: SnapshotConfig, now
 		}
 	}
 
-	// Items by name, then variations in Square's order.
+	// By category (alphabetical, uncategorized last), then items by name, then variations in
+	// Square's order.
+	const categoryKey = (c: string | null) => (c === null ? '\uffff' : c)
 	kept.sort(
 		(a, b) =>
+			categoryKey(a.category).localeCompare(categoryKey(b.category)) ||
 			a.itemName.localeCompare(b.itemName) ||
 			a.squareItemId.localeCompare(b.squareItemId) ||
 			a.ordinal - b.ordinal ||
