@@ -5,6 +5,8 @@
 // everything again: this page's data may be minutes old by the time someone submits.
 import PageLayout from "@/layouts/PageLayout.astro";
 import EmailSignup from "@/components/EmailSignup.astro";
+import OrderIntro from "@/components/OrderIntro.astro";
+import { mapEmbedUrl, mapLinkUrl } from "@/lib/maps";
 import { dollars, fetchOrderMenu } from "@/lib/order";
 import { site } from "@/site.config";
 
@@ -15,6 +17,9 @@ const run = menu.ok && menu.enabled ? menu.run : null;
 // Without Square's card form there's no deposit, so no ordering (farm-api refuses orders then too)
 const payments = menu.ok ? menu.payments : null;
 Astro.response.headers.set("Cache-Control", "no-store");
+// The steps the progress indicator shows; they match the numbered headings below
+const STEPS = ["Pickup", "Items", "Details", "Pay"];
+const firstStop = run?.stops[0];
 ---
 
 <PageLayout
@@ -24,6 +29,7 @@ Astro.response.headers.set("Cache-Control", "no-store");
     ? `Order by ${run.deadlineText}. Pick up at one of our stops; pay a ${dollars(run.depositCents)} deposit now and the rest at pickup.`
     : undefined}
 >
+  <OrderIntro depositCents={run?.depositCents} />
   {
     !menu.ok || (run && !payments) ? (
       <p class="notice">
@@ -42,23 +48,54 @@ Astro.response.headers.set("Cache-Control", "no-store");
             Ordering online needs JavaScript. You can also <a href={`mailto:${site.email}`}>email us your order</a>.
           </p>
         </noscript>
+        {/* Where they are in the order: done, current, still to come */}
+        <ol class="progress" data-progress aria-label="Your order">
+          {STEPS.map((label, i) => (
+            <li data-step={i + 1} data-state={i === 0 ? "current" : "todo"} aria-current={i === 0 ? "step" : undefined}>
+              <span class="progress-dot" aria-hidden="true">{i + 1}</span>
+              <span class="progress-label">{label}</span>
+            </li>
+          ))}
+        </ol>
+
         <p class="alert" role="alert" hidden />
 
         {/* 1. Pickup and items */}
         <section class="panel" data-panel="choose">
-          <h2>1. Where will you pick up?</h2>
-          <div class="stops">
-            {run.stops.map(stop => (
-              <label class="stop">
-                <input type="radio" name="stop" value={stop.id} />
-                <span>
-                  <strong>{stop.name}</strong>
-                  <span class="muted">{stop.windowText}</span>
-                  <span class="muted">{stop.address}</span>
-                  {stop.instructions && <span class="muted instructions">{stop.instructions}</span>}
-                </span>
-              </label>
-            ))}
+          <div class="where">
+            <div>
+              <h2>1. Where will you pick up?</h2>
+              <div class="stops">
+                {run.stops.map(stop => (
+                  <label class="stop">
+                    <input type="radio" name="stop" value={stop.id} />
+                    <span>
+                      <strong>{stop.name}</strong>
+                      <span class="muted">{stop.windowText}</span>
+                      <span class="muted">{stop.address}</span>
+                      {stop.instructions && <span class="muted instructions">{stop.instructions}</span>}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </div>
+            {/* The chosen stop on a map (the first until one is chosen) */}
+            {firstStop && (
+              <figure class="map" data-map>
+                <iframe
+                  title={`Map of ${firstStop.name}`}
+                  src={mapEmbedUrl(firstStop.address)}
+                  loading="lazy"
+                  referrerpolicy="no-referrer-when-downgrade"
+                />
+                <figcaption>
+                  <strong data-map-name>{firstStop.name}</strong> ·{" "}
+                  <a data-map-link href={mapLinkUrl(firstStop.address)} target="_blank" rel="noopener">
+                    Open in Google Maps
+                  </a>
+                </figcaption>
+              </figure>
+            )}
           </div>
 
           <h2>2. What would you like?</h2>
@@ -158,6 +195,7 @@ Astro.response.headers.set("Cache-Control", "no-store");
 
 <script>
   import type { OrderPayments, OrderRun } from "@/lib/order";
+  import { mapEmbedUrl, mapLinkUrl } from "@/lib/maps";
 
   const usd = (cents: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
   const escape = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -176,9 +214,26 @@ Astro.response.headers.set("Cache-Control", "no-store");
     const place = root.querySelector<HTMLButtonElement>("[data-place]")!;
     const qtyInputs = [...root.querySelectorAll<HTMLInputElement>(".variation input")];
     let idempotencyKey = "";
+    let panel = "choose";
 
-    const show = (panel: string) => {
-      for (const p of root.querySelectorAll<HTMLElement>("[data-panel]")) p.hidden = p.dataset.panel !== panel;
+    // The progress indicator: steps before the current one are done. On the first panel, choosing a
+    // stop finishes step 1 (Pickup) and moves on to step 2 (Items).
+    const progress = root.querySelector<HTMLElement>("[data-progress]")!;
+    const PANEL_STEP: Record<string, number> = { details: 3, review: 4, done: 5 };
+    const setProgress = () => {
+      const current = PANEL_STEP[panel] ?? (stopId() ? 2 : 1);
+      for (const li of progress.querySelectorAll<HTMLElement>("[data-step]")) {
+        const step = Number(li.dataset.step);
+        li.dataset.state = step < current ? "done" : step === current ? "current" : "todo";
+        if (step === current) li.setAttribute("aria-current", "step");
+        else li.removeAttribute("aria-current");
+      }
+    };
+
+    const show = (next: string) => {
+      panel = next;
+      for (const p of root.querySelectorAll<HTMLElement>("[data-panel]")) p.hidden = p.dataset.panel !== next;
+      setProgress();
       root.scrollIntoView({ behavior: "smooth", block: "start" });
     };
     const say = (message: string) => {
@@ -193,10 +248,26 @@ Astro.response.headers.set("Cache-Control", "no-store");
         .filter(l => l.qty > 0 && !variations.get(l.variationId)?.soldOut);
     const total = () => lines().reduce((sum, l) => sum + variations.get(l.variationId)!.estPriceCents * l.qty, 0);
 
+    // The map follows the chosen stop. Only when it changes: reloading the map is slow.
+    const map = root.querySelector<HTMLElement>("[data-map]");
+    let mapStop = run.stops[0]?.id ?? 0;
+    const updateMap = () => {
+      const stop = run.stops.find(s => s.id === stopId());
+      if (!map || !stop || stop.id === mapStop) return;
+      mapStop = stop.id;
+      const frame = map.querySelector("iframe")!;
+      frame.src = mapEmbedUrl(stop.address);
+      frame.title = `Map of ${stop.name}`;
+      map.querySelector("[data-map-name]")!.textContent = stop.name;
+      map.querySelector<HTMLAnchorElement>("[data-map-link]")!.href = mapLinkUrl(stop.address);
+    };
+
     // Continue needs a stop and at least the minimum (the deposit).
     const update = () => {
       root.querySelector("[data-total]")!.textContent = usd(total());
       root.querySelector<HTMLButtonElement>('[data-next="details"]')!.disabled = !stopId() || total() < run.depositCents;
+      updateMap();
+      setProgress();
     };
     root.addEventListener("change", event => {
       const input = event.target;
@@ -350,6 +421,7 @@ Astro.response.headers.set("Cache-Control", "no-store");
           show("details");
         } else if (body.code === "run_closed" || body.code === "ordering_disabled") {
           for (const p of root.querySelectorAll<HTMLElement>("[data-panel]")) p.hidden = true;
+          progress.hidden = true;
         }
         say(body.error ?? "Something went wrong. Please try again.");
       } catch {
@@ -407,6 +479,68 @@ Astro.response.headers.set("Cache-Control", "no-store");
   .panel h2 { margin-top: var(--space-5); }
   .muted { color: var(--color-text-muted); }
   .small { font-size: var(--text-sm); }
+
+  /* Progress: numbered dots joined by a line; done steps filled, the current one outlined */
+  .progress {
+    display: flex;
+    list-style: none;
+    margin: 0 0 var(--space-3);
+    padding: 0;
+    max-width: 34rem;
+  }
+  .progress[hidden] { display: none; }
+  .progress li {
+    flex: 1;
+    display: grid;
+    justify-items: center;
+    gap: var(--space-1);
+    position: relative;
+    font-size: var(--text-sm);
+    color: var(--color-text-muted);
+  }
+  .progress li + li::before {
+    content: "";
+    position: absolute;
+    top: 0.9rem;
+    right: calc(50% + 1.1rem);
+    left: calc(-50% + 1.1rem);
+    border-top: 2px solid var(--color-border);
+  }
+  .progress li[data-state="done"] + li::before { border-color: var(--color-primary); }
+  .progress-dot {
+    display: grid;
+    place-items: center;
+    width: 1.8rem;
+    height: 1.8rem;
+    border-radius: 50%;
+    border: 2px solid var(--color-border);
+    background: var(--color-bg);
+    font-weight: 700;
+  }
+  .progress li[data-state="current"] { color: var(--color-text); font-weight: 600; }
+  .progress li[data-state="current"] .progress-dot { border-color: var(--color-primary); color: var(--color-primary); }
+  .progress li[data-state="done"] .progress-dot {
+    border-color: var(--color-primary);
+    background: var(--color-primary);
+    color: var(--color-bg);
+  }
+
+  /* Stops on the left, the chosen one on a map on the right */
+  .where {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--space-4);
+    align-items: start;
+  }
+  .map { margin: var(--space-5) 0 0; }
+  .map iframe {
+    display: block;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+  }
+  .map figcaption { margin-top: var(--space-1); font-size: var(--text-sm); }
 
   .stops { display: grid; gap: var(--space-2); }
   .stop {
@@ -489,6 +623,11 @@ Astro.response.headers.set("Cache-Control", "no-store");
   :global(.summary .total td) { font-weight: 700; }
   :global(.order-number) { font-family: var(--font-display); letter-spacing: 0.08em; }
 
+  @media (max-width: 720px) {
+    .where { grid-template-columns: minmax(0, 1fr); }
+    .map { margin-top: 0; }
+    .map iframe { aspect-ratio: 16 / 9; }
+  }
   @media (max-width: 600px) {
     .item { grid-template-columns: minmax(0, 1fr); }
     .photo { aspect-ratio: 16 / 9; }
