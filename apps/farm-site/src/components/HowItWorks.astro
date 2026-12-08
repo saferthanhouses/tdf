@@ -1,0 +1,149 @@
+---
+// "How it works" on /order: the four steps from ordering to pickup as a progress bar of outlined
+// counters, a box under each step. Becomes a vertical timeline on phones.
+import { dollars } from "@/lib/order";
+
+interface Props {
+  /** The open run's deposit, when there is one */
+  depositCents?: number;
+  id?: string;
+}
+
+const { depositCents, id = "how-it-works" } = Astro.props;
+const deposit = depositCents === undefined ? "A deposit" : `A ${dollars(depositCents)} deposit`;
+
+const STEPS = [
+  {
+    title: "Choose",
+    text: "Pick your pickup stop and what you'd like from this run's menu, before the order deadline.",
+  },
+  {
+    title: "Pay a deposit",
+    text: `${deposit} by card holds your order. It comes off your total at pickup.`,
+  },
+  {
+    title: "We get it ready",
+    text: "You get a confirmation email straight away, and a reminder the day before pickup.",
+  },
+  {
+    title: "Pick up",
+    text: "Meet us at your stop in the pickup window. Meat is weighed then; pay the balance by card or cash.",
+  },
+];
+---
+
+<section class="how" id={id} aria-labelledby={`${id}-title`}>
+  <div class="container">
+    <header class="head">
+      <p class="eyebrow">How it works</p>
+      <h2 id={`${id}-title`}>From the farm to your stop in four steps</h2>
+    </header>
+
+    <ol class="steps">
+      {
+        STEPS.map((step, i) => (
+          <li class="step">
+            <span class="num" aria-hidden="true">
+              {i + 1}
+            </span>
+            <div class="card">
+              <h3>
+                <span class="visually-hidden">Step {i + 1}: </span>
+                {step.title}
+              </h3>
+              <p>{step.text}</p>
+            </div>
+          </li>
+        ))
+      }
+    </ol>
+  </div>
+</section>
+
+<style>
+  .how {
+    padding-block: var(--space-6);
+    background: var(--color-surface-alt, var(--color-surface));
+    border-bottom: 1px solid var(--color-border);
+  }
+  .head { max-width: var(--prose-width); margin-bottom: var(--space-4); }
+  .head h2 { font-size: clamp(1.6rem, 3vw, 2.2rem); text-transform: uppercase; margin: 0; }
+
+  /* The bar: four numbered counters on a thin line, a box under each */
+  .steps {
+    --dot: 2.75rem;
+    --line: 2px;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-3);
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    position: relative;
+  }
+  .steps::before {
+    content: "";
+    position: absolute;
+    top: calc(var(--dot) / 2 - var(--line) / 2);
+    left: 12.5%;
+    right: 12.5%;
+    height: var(--line);
+    background: var(--color-primary);
+    opacity: 0.45;
+  }
+  /* A column: the dot, then a box that grows, so every box starts and ends level */
+  .step {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-3);
+    position: relative;
+  }
+  /* Outlined: a coloured ring and number, filled with the section's colour so the line stops at it */
+  .num {
+    display: grid;
+    place-items: center;
+    width: var(--dot);
+    height: var(--dot);
+    border-radius: 50%;
+    border: 2px solid var(--color-primary);
+    background: var(--color-surface-alt, var(--color-surface));
+    color: var(--color-primary);
+    font-family: var(--font-display);
+    font-size: 1.35rem;
+    line-height: 1;
+    position: relative;
+  }
+  .card {
+    flex: 1;
+    width: 100%;
+    padding: var(--space-3) var(--space-4) var(--space-4);
+    border: 1px solid var(--color-border);
+    border-top: 2px solid var(--color-primary);
+    border-radius: var(--radius);
+    background: var(--color-bg);
+    text-align: center;
+  }
+  .card h3 { font-size: 1.15rem; text-transform: uppercase; letter-spacing: 0.02em; margin-bottom: var(--space-2); }
+  .card p { margin: 0; color: var(--color-text-muted); }
+
+  /* Phones: a vertical timeline */
+  @media (max-width: 760px) {
+    .steps { --dot: 2.25rem; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+    /* One line per gap, from each dot down to the next, so it stops at the last dot */
+    .steps::before { display: none; }
+    .step:not(:last-child)::after {
+      content: "";
+      position: absolute;
+      top: var(--dot);
+      bottom: calc(-1 * var(--space-3));
+      left: calc(var(--dot) / 2 - var(--line) / 2);
+      width: var(--line);
+      background: var(--color-primary);
+      opacity: 0.45;
+    }
+    .step { display: grid; grid-template-columns: var(--dot) minmax(0, 1fr); justify-items: start; align-items: start; }
+    .num { font-size: 1.1rem; }
+    .card { text-align: left; }
+  }
+</style>
