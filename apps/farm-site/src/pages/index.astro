@@ -13,16 +13,23 @@ import { site } from "@/site.config";
 const featured = (await getCollection("products", (p) => p.data.featured))
   .sort((a, b) => a.data.order - b.data.order)
   .slice(0, 3);
+
+const HERO_SUBTITLE =
+  "A Catskills Hill Farm serving humanely raised meat and eggs at Farmers Markets and for Delivery";
 ---
 
 <BaseLayout>
-  <HeroCarousel />
+  <HeroCarousel>
+    <div class="hero-text">
+      <p class="eyebrow hero-eyebrow">{site.location}</p>
+      <h1>{site.tagline}</h1>
+      <p class="hero-subtitle">{HERO_SUBTITLE}</p>
+    </div>
+  </HeroCarousel>
 
   <section class="section">
     <div class="container">
       <header class="intro">
-        <p class="eyebrow">{site.location}</p>
-        <h1>{site.tagline}</h1>
         <p class="lede">
           Situated on a patch of rugged hillside in the Catskill Mountains, we are a small family farm with a simple
           mission: raise the food that we love, in the place that we love, and share it with the people we love.
@@ -73,7 +80,24 @@ const featured = (await getCollection("products", (p) => p.data.featured))
 <style>
   .intro { max-width: 820px; margin-bottom: var(--space-6); }
   .signup-row { margin-block: var(--space-6); }
-  .intro h1 { font-size: var(--text-hero); font-weight: 700; }
+  /* Title over the hero photos: left-aligned, vertically centred by HeroCarousel */
+  .hero-text { max-width: 760px; }
+  .hero-text h1 {
+    font-size: var(--text-hero);
+    font-weight: 700;
+    color: #fbf3e6;
+    margin: 0 0 var(--space-3);
+    text-shadow: 0 2px 18px rgb(28 21 16 / 0.45);
+  }
+  .hero-eyebrow { color: #f3cd7a; }
+  .hero-subtitle {
+    max-width: 38ch;
+    margin: 0;
+    font-size: clamp(1.15rem, 2vw, 1.5rem);
+    line-height: 1.45;
+    color: #fbf3e6;
+    text-shadow: 0 1px 12px rgb(28 21 16 / 0.5);
+  }
   .actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-4); }
   .head-row {
     display: flex;
