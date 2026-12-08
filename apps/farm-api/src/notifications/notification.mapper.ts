@@ -24,7 +24,7 @@ const DEPOSIT_TEXT =
 const NON_REFUNDABLE_TEXT = 'Deposits are non-refundable.'
 const BY_WEIGHT_TEXT = '~ Priced by weight: the final price is set when it’s weighed at pickup.'
 
-const escapeHtml = (value: string) =>
+export const escapeHtml = (value: string) =>
 	value
 		.replace(/&/g, '&amp;')
 		.replace(/</g, '&lt;')
@@ -65,9 +65,9 @@ const pickupText = (order: OrderForMessage) => formatWindow(order.pickup_start, 
 
 // --- HTML pieces (a single column with inline styles: what email clients render reliably)
 
-const paragraph = (html: string, style = '') => `<p style="margin:0 0 14px;${style}">${html}</p>`
+export const paragraph = (html: string, style = '') => `<p style="margin:0 0 14px;${style}">${html}</p>`
 
-function htmlEmail(heading: string, sections: string[]) {
+export function htmlEmail(heading: string, sections: string[]) {
 	return [
 		// UTF-8 declared in the document too: some clients ignore the email's own header (× – ’)
 		'<!doctype html><html lang="en"><head><meta charset="utf-8">',
@@ -85,7 +85,7 @@ function htmlEmail(heading: string, sections: string[]) {
 }
 
 // Escaped, with the instructions' line breaks kept
-const htmlLines = (text: string) => escapeHtml(text).replace(/\n/g, '<br>')
+export const htmlLines = (text: string) => escapeHtml(text).replace(/\n/g, '<br>')
 
 function pickupHtml(order: OrderForMessage) {
 	const lines = [order.stop_name, order.address, pickupText(order), order.instructions]

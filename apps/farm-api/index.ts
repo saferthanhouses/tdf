@@ -1,5 +1,6 @@
 import { serve } from '@hono/node-server'
-import { createApp, type OrderingDeps } from './src/app.js'
+import { createApp, type ContactDeps, type OrderingDeps } from './src/app.js'
+import { sendContactMessage } from './src/contact/contact.service.js'
 import { db } from './src/db.js'
 import { env } from './src/env.js'
 import { loadNotificationConfig } from './src/notifications/notification.config.js'
@@ -21,11 +22,9 @@ import { subscribe, unsubscribe } from './src/subscribers.js'
 // and retries for orders already placed still go out.
 const email = loadNotificationConfig()
 const emailReady = !('missing' in email)
-const delivery = createMessageDelivery({
-	db,
-	sendEmail: emailReady ? resendSender(email) : null,
-	ownerEmail: emailReady ? email.ownerEmail : null,
-})
+const sendEmail = emailReady ? resendSender(email) : null
+const ownerEmail = emailReady ? email.ownerEmail : null
+const delivery = createMessageDelivery({ db, sendEmail, ownerEmail })
 delivery.start()
 if (!emailReady) {
 	console.warn(`emails aren't set up (missing ${email.missing.join(', ')}): they're skipped`)
@@ -78,7 +77,12 @@ if (ordering.enabled) {
 	}
 }
 
-const app = createApp({ subscribe, unsubscribe, ordering: orderingDeps, squareWebhook })
+// The site's contact form: emailed to the owner straight away, replies going to the visitor
+const contact: ContactDeps = {
+	send: message => sendContactMessage(message, { sendEmail, ownerEmail }),
+}
+
+const app = createApp({ subscribe, unsubscribe, ordering: orderingDeps, squareWebhook, contact })
 
 serve({ fetch: app.fetch, port: env.PORT }, info => {
 	const state = ordering.enabled ? 'on' : 'off'

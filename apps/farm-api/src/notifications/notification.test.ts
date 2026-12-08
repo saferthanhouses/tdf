@@ -68,6 +68,13 @@ test('Resend: the request carries the key, idempotency key, reply-to and attachm
 	})
 })
 
+test('Resend: a message can send replies somewhere other than the farm', async () => {
+	const seen: { url?: string; init?: RequestInit } = {}
+	const send = resendSender(settings, respond(200, { id: 'email-2' }, seen) as typeof fetch)
+	await send({ ...email, replyTo: 'visitor@example.com' }, 'contact-1')
+	assert.equal(JSON.parse(seen.init!.body as string).reply_to, 'visitor@example.com')
+})
+
 test('Resend: invalid requests rejected; setup problems, limits and outages retried', async () => {
 	const outcome = async (status: number, name: string) =>
 		(

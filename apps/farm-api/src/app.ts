@@ -1,13 +1,15 @@
-import { Hono, type Context } from 'hono'
+import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { clientIp } from './client-ip.js'
+import { contactRoutes, type ContactDeps } from './contact/contact.controller.js'
+import { readBody, respond } from './form-response.js'
 import { orderRoutes, type OrderingDeps } from './orders/order.controller.js'
 import { RateLimiter } from './rateLimit.js'
 import { webhookRoutes, type WebhookDeps } from './sold-out/sold-out.controller.js'
 
-export type { OrderingDeps }
+export type { ContactDeps, OrderingDeps }
 
 // Public API for the farm website, served under /api on the site's own domain (see the Caddyfile),
 // so the site's forms can post here without CORS.
@@ -43,25 +45,8 @@ export interface Deps {
 	ordering?: OrderingDeps
 	// Square's catalog webhook (src/sold-out); without it the route answers 404
 	squareWebhook?: WebhookDeps
-}
-
-// Browsers without JavaScript post the form normally and land on a thank-you page. The site's script
-// asks for JSON instead, to show the result in place.
-function wantsJson(c: Context) {
-	return (c.req.header('accept') ?? '').includes('application/json')
-}
-
-function respond(c: Context, status: 200 | 400 | 404 | 429, message: string, redirectTo?: string) {
-	if (wantsJson(c))
-		return c.json(status === 200 ? { ok: true, message } : { error: message }, status)
-	if (status === 200 && redirectTo) return c.redirect(redirectTo, 303)
-	return c.text(message, status)
-}
-
-async function readBody(c: Context): Promise<Record<string, unknown>> {
-	return (c.req.header('content-type') ?? '').includes('application/json')
-		? await c.req.json().catch(() => ({}))
-		: await c.req.parseBody()
+	// The contact form (src/contact); without it the form says it isn't working
+	contact?: ContactDeps
 }
 
 export function createApp({
@@ -70,6 +55,7 @@ export function createApp({
 	limiter = new RateLimiter(10, 10 * 60_000),
 	ordering,
 	squareWebhook,
+	contact,
 }: Deps) {
 	const app = new Hono().basePath('/api')
 
@@ -77,6 +63,7 @@ export function createApp({
 
 	app.route('/', orderRoutes(ordering))
 	app.route('/', webhookRoutes(squareWebhook))
+	app.route('/', contactRoutes(contact))
 
 	app.post('/subscribe', bodyLimit({ maxSize: 4 * 1024 }), async c => {
 		if (!limiter.allow(clientIp(c)))
