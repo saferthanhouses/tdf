@@ -94,7 +94,7 @@ export interface OrderLineTable {
 export type OrderMessageKind = 'confirmation' | 'reminder'
 export type MessageStatus = 'pending' | 'sent' | 'failed' | 'skipped'
 
-// Where an email's delivery got to (order_messages and daily_summaries)
+// Where an email's delivery got to (the outbox tables)
 interface DeliveryColumns {
 	status: ColumnType<MessageStatus, MessageStatus | undefined, MessageStatus>
 	attempts: ColumnType<number, number | undefined, number>
@@ -123,6 +123,41 @@ export interface RunMessageTable extends DeliveryColumns {
 	kind: RunMessageKind
 }
 
+export type UpdateStatus = 'draft' | 'scheduled' | 'sending' | 'sent' | 'cancelled'
+export type UpdateAudience = 'subscribers' | 'customers' | 'everyone'
+
+// A farm update email, written in the admin and sent to an audience
+export interface FarmUpdateTable {
+	id: Generated<number>
+	subject: string
+	heading: string
+	body: string // paragraphs, **bold** and [links](https://…); see updates/update.mapper.ts
+	image_url: string | null
+	button_text: string | null
+	button_url: string | null
+	audience: UpdateAudience
+	status: ColumnType<UpdateStatus, UpdateStatus | undefined, UpdateStatus>
+	send_at: Date | null
+	started_at: Date | null
+	finished_at: Date | null
+	created_at: ColumnType<Date, never, never>
+	updated_at: ColumnType<Date, Date | undefined, Date>
+}
+
+// One address an update goes to, through the outbox. A null email is a test send to the owner.
+export interface UpdateRecipientTable extends DeliveryColumns {
+	id: Generated<number>
+	update_id: number
+	email: string | null
+	unsubscribe_token: Generated<string>
+}
+
+// Unsubscribed from farm updates, whether a subscriber or a past customer
+export interface EmailOptOutTable {
+	email: string
+	created_at: ColumnType<Date, never, never>
+}
+
 export interface Database {
 	subscriber: SubscriberTable
 	delivery_runs: DeliveryRunTable
@@ -133,6 +168,9 @@ export interface Database {
 	order_messages: OrderMessageTable
 	daily_summaries: DailySummaryTable
 	run_messages: RunMessageTable
+	farm_updates: FarmUpdateTable
+	update_recipients: UpdateRecipientTable
+	email_opt_outs: EmailOptOutTable
 }
 
 export function createDb(config: pg.PoolConfig) {

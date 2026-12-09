@@ -1,44 +1,21 @@
 import { Hono } from 'hono'
-import { bodyLimit } from 'hono/body-limit'
 import { HTTPException } from 'hono/http-exception'
-import { z } from 'zod'
-import { clientIp } from './client-ip.js'
 import { contactRoutes, type ContactDeps } from './contact/contact.controller.js'
-import { readBody, respond } from './form-response.js'
 import { orderRoutes, type OrderingDeps } from './orders/order.controller.js'
 import { RateLimiter } from './rateLimit.js'
 import { webhookRoutes, type WebhookDeps } from './sold-out/sold-out.controller.js'
+import { subscriberRoutes } from './subscribers/subscriber.controller.js'
+import type { Signup } from './subscribers/subscriber.dto.js'
 
-export type { ContactDeps, OrderingDeps }
+export type { ContactDeps, OrderingDeps, Signup }
 
 // Public API for the farm website, served under /api on the site's own domain (see the Caddyfile),
 // so the site's forms can post here without CORS.
 
-export const signup = z.object({
-	email: z
-		.string()
-		.trim()
-		.toLowerCase()
-		.max(254, 'That email address is too long')
-		.pipe(z.email('Please enter a valid email address')),
-	// The page the form is on. Ignored if it doesn't look like a path on this site.
-	source: z
-		.string()
-		.max(255)
-		.optional()
-		.transform(s => (s && /^\/(?!\/)/.test(s) ? s : undefined)),
-	// Honeypot: hidden from people, so only bots fill it in.
-	website: z.string().optional(),
-})
-
-export type Signup = Pick<z.infer<typeof signup>, 'email' | 'source'>
-
-// The subscriber's unsubscribe_token, from the link in our emails.
-const token = z.uuid()
-
 export interface Deps {
+	// The farm updates list (src/subscribers)
 	subscribe: (signup: Signup) => Promise<void>
-	// False if no subscriber has this token.
+	// False if no email of ours has this token.
 	unsubscribe: (token: string) => Promise<boolean>
 	limiter?: RateLimiter
 	// Customer ordering (src/orders)
@@ -64,49 +41,7 @@ export function createApp({
 	app.route('/', orderRoutes(ordering))
 	app.route('/', webhookRoutes(squareWebhook))
 	app.route('/', contactRoutes(contact))
-
-	app.post('/subscribe', bodyLimit({ maxSize: 4 * 1024 }), async c => {
-		if (!limiter.allow(clientIp(c)))
-			return respond(c, 429, 'Too many signups from here. Please try again later.')
-
-		const parsed = signup.safeParse(await readBody(c))
-		if (!parsed.success) {
-			const message =
-				parsed.error.issues.find(i => i.path[0] === 'email')?.message ?? 'Invalid request'
-			return respond(c, 400, message)
-		}
-
-		const { email, source, website } = parsed.data
-		// Same answer whether it's new, already subscribed or a bot, so the form can't be used to
-		// find out who is on the list.
-		if (!website) await subscribe({ email, source })
-		return respond(c, 200, "Thanks! You're on the list.", '/subscribed')
-	})
-
-	// POST only: email scanners open every link in a message, so a GET would unsubscribe people
-	// by accident. Our emails link to the site's /unsubscribe?token=… page, which posts here. The
-	// token can also be in the URL, for mail clients' own unsubscribe button (RFC 8058 one-click:
-	// List-Unsubscribe: <https://…/api/unsubscribe?token=…> with List-Unsubscribe-Post).
-	// Tokens are random UUIDs, so there's nothing to guess and no rate limit.
-	app.post('/unsubscribe', bodyLimit({ maxSize: 4 * 1024 }), async c => {
-		const body = await readBody(c)
-		const parsed = token.safeParse(c.req.query('token') ?? body.token)
-		if (!parsed.success) {
-			return respond(
-				c,
-				400,
-				"That unsubscribe link isn't complete. Please email us and we'll take you off the list.",
-			)
-		}
-		if (!(await unsubscribe(parsed.data))) {
-			return respond(
-				c,
-				404,
-				"We couldn't find that subscription. Please email us and we'll take you off the list.",
-			)
-		}
-		return respond(c, 200, "You're unsubscribed. You won't get any more emails from us.")
-	})
+	app.route('/', subscriberRoutes({ subscribe, unsubscribe, limiter }))
 
 	app.onError((err, c) => {
 		if (err instanceof HTTPException) return c.json({ error: err.message }, err.status)

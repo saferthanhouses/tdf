@@ -182,6 +182,11 @@ const menuGroups = categories ?? (run ? [{ name: null, items: run.items }] : [])
             <label>
               Phone <input name="phone" type="tel" autocomplete="tel" required placeholder="(917) 555-0123" />
             </label>
+            {/* Unticked by default: joining the list is the customer's choice */}
+            <label class="opt-in">
+              <input type="checkbox" name="updates" value="yes" />
+              Send me farm updates: new delivery runs, what's at market, and farm news. Unsubscribe any time.
+            </label>
             <p class="field-error" role="alert" hidden />
             <div class="actions">
               <button class="btn btn--ghost" type="button" data-next="choose">Back</button>
@@ -438,6 +443,7 @@ const menuGroups = categories ?? (run ? [{ name: null, items: run.items }] : [])
             name: form.get("name"),
             email: form.get("email"),
             phone: form.get("phone"),
+            updates: form.get("updates") === "yes",
             idempotencyKey,
             cardToken,
           }),
@@ -677,6 +683,8 @@ const menuGroups = categories ?? (run ? [{ name: null, items: run.items }] : [])
 
   .panel form { display: grid; gap: var(--space-3); max-width: 28rem; }
   .panel form label { display: grid; gap: var(--space-1); font-weight: 600; }
+  .panel form label.opt-in { display: flex; gap: var(--space-2); align-items: flex-start; font-weight: 400; max-width: var(--prose-width); }
+  .opt-in input { margin-top: 0.3em; }
   .field-error { color: var(--color-accent); font-weight: 600; margin: 0; }
   .actions { display: flex; gap: var(--space-2); margin-top: var(--space-3); }
   .agree { display: flex; gap: var(--space-2); align-items: flex-start; max-width: var(--prose-width); margin-top: var(--space-3); }

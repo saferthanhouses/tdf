@@ -175,6 +175,8 @@ services:
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       EMAIL_FROM: ${EMAIL_FROM:-}
       OWNER_EMAIL: ${OWNER_EMAIL:-}
+      # Farm updates' unsubscribe links and logo point at the site
+      SITE_URL: https://${FARM_SITE_DOMAIN:?set in the platform env file}
     depends_on:
       db: { condition: service_healthy }
     mem_limit: 256m
@@ -219,6 +221,8 @@ services:
       SQUARE_ATTR_MAXQTY_ID: ${SQUARE_ATTR_MAXQTY_ID:-}
       SQUARE_ATTR_AVGWEIGHT_ID: ${SQUARE_ATTR_AVGWEIGHT_ID:-}
       DEFAULT_DEPOSIT_CENTS: ${DEFAULT_DEPOSIT_CENTS:-}
+      # Farm updates' preview loads the logo from the site
+      SITE_URL: https://${FARM_SITE_DOMAIN:?set in the platform env file}
     depends_on:
       db: { condition: service_healthy }
     mem_limit: 256m

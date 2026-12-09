@@ -9,9 +9,16 @@ import { Layout, MessagePage } from './views.js'
 // Tailscale serve adds the tailnet user's login; shown in the header and the log.
 export const userOf = (c: Context) => c.req.header('tailscale-user-login')
 
-export function page(c: Context, title: string, body: Child, status: 200 | 404 | 422 | 502 = 200) {
+// error: a problem to show with the page, e.g. a form sent back to fix (else ?error=)
+export function page(
+	c: Context,
+	title: string,
+	body: Child,
+	status: 200 | 404 | 422 | 502 = 200,
+	formError?: string,
+) {
 	const notice = c.req.query('notice')
-	const error = c.req.query('error')
+	const error = formError ?? c.req.query('error')
 	return c.html(
 		<Layout title={title} user={userOf(c)} notice={notice} error={error}>
 			{body}

@@ -17,6 +17,10 @@ import {
 import * as repo from './order.repository.js'
 import type { Charge } from './payments.js'
 import type { SoldOutCheck } from './sold-out.js'
+import { subscribe } from '../subscribers/subscriber.service.js'
+
+// Where a farm updates signup came from, when it's ticked on the order form
+const ORDER_SIGNUP_SOURCE = '/order'
 
 type Db = Kysely<Database>
 
@@ -89,7 +93,18 @@ export async function placeOrder(db: Db, input: OrderInput, deps: PlaceDeps): Pr
 	// Pending: the first attempt got no answer from Square. Charging again with the same order is
 	// safe: the order ID is the payment's idempotency key.
 	const orderId = existing?.id ?? (await createPendingOrder(db, input, deps))
-	return settle(db, orderId, input.cardToken, deps)
+	const placed = await settle(db, orderId, input.cardToken, deps)
+	if (input.updates) await signUpForUpdates(db, input.email)
+	return placed
+}
+
+// Ticked "Send me farm updates". Never fails the order: it's already paid.
+async function signUpForUpdates(db: Db, email: string) {
+	try {
+		await subscribe(db, { email, source: ORDER_SIGNUP_SOURCE })
+	} catch (err) {
+		console.error('farm updates signup from an order failed:', err)
+	}
 }
 
 // Charges the deposit for a pending order, then marks it confirmed (queuing the confirmation
