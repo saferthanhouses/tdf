@@ -89,7 +89,10 @@ test('per lb without an average weight is excluded, with the reason', () => {
 })
 
 test('a weight unit other than the pound is excluded', () => {
-	assert.equal(reasonFor('Pork Shoulder', 'Per oz'), 'Priced per ounce; online orders support per-lb only')
+	assert.equal(
+		reasonFor('Pork Shoulder', 'Per oz'),
+		'Priced per ounce; online orders sell by the item or by the pound',
+	)
 })
 
 // Units made in the Square Dashboard rather than its standard weights: a name, no weight type
@@ -152,10 +155,11 @@ test('a custom unit named for the pound is per lb; other units say which they ar
 	assert.deepEqual(
 		snapshot.excluded.map(e => [e.variationName, e.reason]),
 		[
-			['BY_DOZEN', 'Priced per "dozen"; online orders support per-lb only'],
+			['BY_DOZEN', 'Priced per "dozen"; online orders sell by the item or by the pound'],
 			[
 				'BY_MISSING',
-				"Priced per a unit Square didn't list (U_GONE); online orders support per-lb only",
+				"Priced per a unit Square didn't list (U_GONE); " +
+					'online orders sell by the item or by the pound',
 			],
 		],
 	)

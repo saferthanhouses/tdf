@@ -153,7 +153,7 @@ const UNIT_NAMES: Record<string, string> = {
 const POUND = 'IMPERIAL_POUND'
 // A custom unit that means the pound, by its name or abbreviation: "lb", "lbs.", "Per pound"…
 const CUSTOM_POUND = /^(per\s+)?(lbs?|pounds?)\.?$/i
-const ONLY_PER_LB = 'online orders support per-lb only'
+const SOLD_ONLINE = 'online orders sell by the item or by the pound'
 
 type Unit = z.infer<typeof measurementUnit>['measurement_unit_data']['measurement_unit']
 
@@ -165,10 +165,10 @@ function isPound(unit: Unit) {
 
 // Why a variation priced per this unit can't be sold online
 function unitReason(unit: Unit | undefined, unitId: string) {
-	if (!unit) return `Priced per a unit Square didn't list (${unitId}); ${ONLY_PER_LB}`
-	if (unit.custom_unit?.name) return `Priced per "${unit.custom_unit.name}"; ${ONLY_PER_LB}`
+	if (!unit) return `Priced per a unit Square didn't list (${unitId}); ${SOLD_ONLINE}`
+	if (unit.custom_unit?.name) return `Priced per "${unit.custom_unit.name}"; ${SOLD_ONLINE}`
 	const name = unit.weight_unit && UNIT_NAMES[unit.weight_unit]
-	return `Priced per ${name ?? 'a unit other than the pound'}; ${ONLY_PER_LB}`
+	return `Priced per ${name ?? 'a unit other than the pound'}; ${SOLD_ONLINE}`
 }
 
 export function buildSnapshot(rawObjects: unknown[], config: SnapshotConfig, now = new Date()): Snapshot {
