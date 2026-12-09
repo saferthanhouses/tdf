@@ -5,6 +5,7 @@ import type { Kysely } from 'kysely'
 import type { Database } from '../database.js'
 import { findRecipientByToken } from '../updates/update.repository.js'
 import type { Signup } from './subscriber.dto.js'
+import type { ImportPerson } from './subscriber.import.js'
 import * as repo from './subscriber.repository.js'
 
 type Db = Kysely<Database>
@@ -32,5 +33,30 @@ export function unsubscribe(db: Db, token: string): Promise<boolean> {
 		await repo.insertOptOut(trx, recipient.email)
 		await repo.unsubscribeByEmail(trx, recipient.email)
 		return true
+	})
+}
+
+export interface ImportResult {
+	added: number
+	alreadyListed: number // on the list already, subscribed or unsubscribed: left as they are
+	optedOut: number // unsubscribed from farm updates: never added back by an import
+}
+
+// People from an old list, added as subscribers dated when they first signed up. An import never
+// re-subscribes anyone: only a signup of their own does that. A dry run only counts.
+export function importSubscribers(
+	db: Db,
+	people: ImportPerson[],
+	{ dryRun }: { dryRun: boolean },
+): Promise<ImportResult> {
+	return db.transaction().execute(async trx => {
+		const emails = people.map(p => p.email)
+		const [listed, optedOut] = await Promise.all([
+			repo.findSubscriberEmails(trx, emails),
+			repo.findOptedOutEmails(trx, emails),
+		])
+		const toAdd = people.filter(p => !listed.has(p.email) && !optedOut.has(p.email))
+		const added = dryRun ? toAdd.length : (await repo.insertImported(trx, toAdd)).length
+		return { added, alreadyListed: listed.size, optedOut: optedOut.size }
 	})
 }
