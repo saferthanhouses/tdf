@@ -89,7 +89,80 @@ test('per lb without an average weight is excluded, with the reason', () => {
 })
 
 test('a weight unit other than the pound is excluded', () => {
-	assert.equal(reasonFor('Pork Shoulder', 'Per oz'), 'Priced per ounce; online orders support per-lb only')
+	assert.equal(
+		reasonFor('Pork Shoulder', 'Per oz'),
+		'Priced per ounce; online orders sell by the item or by the pound',
+	)
+})
+
+// Units made in the Square Dashboard rather than its standard weights: a name, no weight type
+test('a custom unit named for the pound is per lb; other units say which they are', () => {
+	const variation = (id: string, unitId: string) => ({
+		type: 'ITEM_VARIATION',
+		id,
+		present_at_all_locations: true,
+		custom_attribute_values: {
+			avg_weight_lb: { number_value: '3.5', custom_attribute_definition_id: 'AVGWT_DEF' },
+		},
+		item_variation_data: {
+			name: id,
+			pricing_type: 'FIXED_PRICING',
+			price_money: { amount: 1200, currency: 'USD' },
+			measurement_unit_id: unitId,
+		},
+	})
+	const custom = (id: string, name: string, abbreviation?: string) => ({
+		type: 'MEASUREMENT_UNIT',
+		id,
+		measurement_unit_data: {
+			measurement_unit: { custom_unit: { name, abbreviation }, type: 'TYPE_CUSTOM' },
+			precision: 2,
+		},
+	})
+	const objects = [
+		{
+			type: 'ITEM',
+			id: 'BEEF',
+			present_at_all_locations: true,
+			custom_attribute_values: {
+				online_orderable: { boolean_value: true, custom_attribute_definition_id: 'ORDERABLE_DEF' },
+			},
+			item_data: {
+				name: 'Beef',
+				variations: [
+					variation('BY_LB', 'U_LB'),
+					variation('BY_POUND', 'U_POUND'),
+					variation('BY_ABBREV', 'U_ABBREV'),
+					variation('BY_DOZEN', 'U_DOZEN'),
+					variation('BY_MISSING', 'U_GONE'),
+				],
+			},
+		},
+		custom('U_LB', 'lb'),
+		custom('U_POUND', 'Per Pound'),
+		custom('U_ABBREV', 'Weight', 'lbs.'),
+		custom('U_DOZEN', 'dozen'),
+	]
+	const snapshot = buildSnapshot(objects, config, now)
+	assert.deepEqual(
+		snapshot.rows.map(r => [r.squareVariationId, r.pricing, r.avgWeightLb]),
+		[
+			['BY_ABBREV', 'per_lb', 3.5],
+			['BY_LB', 'per_lb', 3.5],
+			['BY_POUND', 'per_lb', 3.5],
+		],
+	)
+	assert.deepEqual(
+		snapshot.excluded.map(e => [e.variationName, e.reason]),
+		[
+			['BY_DOZEN', 'Priced per "dozen"; online orders sell by the item or by the pound'],
+			[
+				'BY_MISSING',
+				"Priced per a unit Square didn't list (U_GONE); " +
+					'online orders sell by the item or by the pound',
+			],
+		],
+	)
 })
 
 test('variable pricing, no price, archived, not at the location: excluded with reasons', () => {

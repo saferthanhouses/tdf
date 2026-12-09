@@ -62,7 +62,16 @@ const measurementUnit = z.object({
 	id: z.string(),
 	type: z.literal('MEASUREMENT_UNIT'),
 	measurement_unit_data: z.object({
-		measurement_unit: z.object({ weight_unit: z.string().optional() }).loose(),
+		measurement_unit: z
+			.object({
+				weight_unit: z.string().optional(),
+				// A unit made in the Dashboard ("lb", "Per pound"…): a name and no weight type
+				custom_unit: z
+					.object({ name: z.string().optional(), abbreviation: z.string().optional() })
+					.loose()
+					.optional(),
+			})
+			.loose(),
 	}),
 })
 const category = z.object({
@@ -141,12 +150,32 @@ const UNIT_NAMES: Record<string, string> = {
 	METRIC_GRAM: 'gram',
 	METRIC_KILOGRAM: 'kilogram',
 }
+const POUND = 'IMPERIAL_POUND'
+// A custom unit that means the pound, by its name or abbreviation: "lb", "lbs.", "Per pound"…
+const CUSTOM_POUND = /^(per\s+)?(lbs?|pounds?)\.?$/i
+const SOLD_ONLINE = 'online orders sell by the item or by the pound'
+
+type Unit = z.infer<typeof measurementUnit>['measurement_unit_data']['measurement_unit']
+
+function isPound(unit: Unit) {
+	if (unit.weight_unit === POUND) return true
+	const names = [unit.custom_unit?.name, unit.custom_unit?.abbreviation]
+	return names.some(n => n && CUSTOM_POUND.test(n.trim()))
+}
+
+// Why a variation priced per this unit can't be sold online
+function unitReason(unit: Unit | undefined, unitId: string) {
+	if (!unit) return `Priced per a unit Square didn't list (${unitId}); ${SOLD_ONLINE}`
+	if (unit.custom_unit?.name) return `Priced per "${unit.custom_unit.name}"; ${SOLD_ONLINE}`
+	const name = unit.weight_unit && UNIT_NAMES[unit.weight_unit]
+	return `Priced per ${name ?? 'a unit other than the pound'}; ${SOLD_ONLINE}`
+}
 
 export function buildSnapshot(rawObjects: unknown[], config: SnapshotConfig, now = new Date()): Snapshot {
 	// Dispatch on type so an object we use that doesn't parse throws, rather than being skipped.
 	const squareItems: z.infer<typeof item>[] = []
 	const imageUrls = new Map<string, string>()
-	const weightUnits = new Map<string, string | undefined>()
+	const units = new Map<string, Unit>()
 	const categoryNames = new Map<string, string>()
 	for (const raw of rawObjects) {
 		const { type } = anyObject.parse(raw)
@@ -156,7 +185,7 @@ export function buildSnapshot(rawObjects: unknown[], config: SnapshotConfig, now
 			if (img.image_data.url) imageUrls.set(img.id, img.image_data.url)
 		} else if (type === 'MEASUREMENT_UNIT') {
 			const unit = measurementUnit.parse(raw)
-			weightUnits.set(unit.id, unit.measurement_unit_data.measurement_unit.weight_unit)
+			units.set(unit.id, unit.measurement_unit_data.measurement_unit)
 		} else if (type === 'CATEGORY') {
 			const c = category.parse(raw)
 			const name = c.category_data.name?.trim()
@@ -224,9 +253,9 @@ export function buildSnapshot(rawObjects: unknown[], config: SnapshotConfig, now
 			let pricing: MenuRow['pricing'] = 'fixed'
 			let avgWeightLb: number | null = null
 			if (vd.measurement_unit_id) {
-				const unit = weightUnits.get(vd.measurement_unit_id)
-				if (unit !== 'IMPERIAL_POUND') {
-					exclude(`Priced per ${(unit && UNIT_NAMES[unit]) ?? 'a unit other than the pound'}; online orders support per-lb only`)
+				const unit = units.get(vd.measurement_unit_id)
+				if (!unit || !isPound(unit)) {
+					exclude(unitReason(unit, vd.measurement_unit_id))
 					continue
 				}
 				const avg = numberOf(v, config.avgWeightAttributeId) ?? numberOf(it, config.avgWeightAttributeId)
