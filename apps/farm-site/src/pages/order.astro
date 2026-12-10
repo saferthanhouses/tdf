@@ -227,6 +227,7 @@ const menuGroups = categories ?? (run ? [{ name: null, items: run.items }] : [])
   import type { OrderPayments, OrderRun } from "@/lib/order";
   import { mapEmbedUrl, mapLinkUrl } from "@/lib/maps";
   import { variationName } from "@/lib/order";
+  import { ORDER_EVENTS, track, trackOnce } from "@/lib/analytics";
 
   const usd = (cents: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
   const escape = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -261,8 +262,15 @@ const menuGroups = categories ?? (run ? [{ name: null, items: run.items }] : [])
       }
     };
 
+    // The funnel steps that a panel being shown counts as (lib/analytics.ts)
+    const PANEL_EVENT: Record<string, string> = {
+      details: ORDER_EVENTS.details,
+      review: ORDER_EVENTS.review,
+      done: ORDER_EVENTS.placed,
+    };
     const show = (next: string) => {
       panel = next;
+      if (PANEL_EVENT[next]) trackOnce(PANEL_EVENT[next]);
       for (const p of root.querySelectorAll<HTMLElement>("[data-panel]")) p.hidden = p.dataset.panel !== next;
       setProgress();
       root.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -307,6 +315,7 @@ const menuGroups = categories ?? (run ? [{ name: null, items: run.items }] : [])
 
     // Continue needs a stop and at least the minimum (the deposit).
     const update = () => {
+      if (lines().length) trackOnce(ORDER_EVENTS.itemsChosen);
       root.querySelector("[data-total]")!.textContent = usd(total());
       root.querySelector<HTMLButtonElement>('[data-next="details"]')!.disabled = !stopId() || total() < run.depositCents;
       updateMap();
@@ -416,6 +425,7 @@ const menuGroups = categories ?? (run ? [{ name: null, items: run.items }] : [])
     // After "we couldn't confirm your payment" (no answer from Square), retrying must send the very
     // same request, card token included, so Square can match it to the first payment.
     let retryToken: string | null = null;
+    const NO_ANSWER = "no-answer"; // the order-error code when farm-api didn't answer
     const placeLabel = place.textContent;
 
     place.addEventListener("click", async () => {
@@ -452,6 +462,7 @@ const menuGroups = categories ?? (run ? [{ name: null, items: run.items }] : [])
         const body = await res.json().catch(() => ({ error: "Something went wrong. Please try again." }));
         if (res.ok) return confirm(body);
 
+        track(ORDER_EVENTS.error, { code: body.code ?? `http-${res.status}` });
         retryToken = body.code === "payment_unknown" ? cardToken : null;
         // Put the page right, then say what happened.
         if (body.code === "payment_failed") {
@@ -473,6 +484,7 @@ const menuGroups = categories ?? (run ? [{ name: null, items: run.items }] : [])
         say(body.error ?? "Something went wrong. Please try again.");
       } catch {
         // No answer: the order may have gone through, so the retry must be the same request.
+        track(ORDER_EVENTS.error, { code: NO_ANSWER });
         retryToken = cardToken;
         say("We couldn't reach the farm just now. Check your connection and try again: you won't be charged twice.");
       } finally {

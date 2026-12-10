@@ -2,14 +2,20 @@
 import "@/styles/global.css";
 import Header from "@/components/Header.astro";
 import Footer from "@/components/Footer.astro";
+import Analytics from "@/components/Analytics.astro";
 import { site } from "@/site.config";
 
 interface Props {
   title?: string;
   description?: string;
+  /**
+   * The page's URL holds a secret (e.g. an unsubscribe token): no analytics tracker, and links and
+   * requests from it send only the site's origin as the referrer, not the URL.
+   */
+  secretUrl?: boolean;
 }
 
-const { title, description = site.description } = Astro.props;
+const { title, description = site.description, secretUrl = false } = Astro.props;
 const fullTitle = title ? `${title} · ${site.name}` : `${site.name} — ${site.tagline}`;
 const canonical = Astro.site ? new URL(Astro.url.pathname, Astro.site) : undefined;
 ---
@@ -34,6 +40,7 @@ const canonical = Astro.site ? new URL(Astro.url.pathname, Astro.site) : undefin
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Rubik:ital,wght@0,400;0,600;0,700;1,400&display=swap"
     />
+    {secretUrl ? <meta name="referrer" content="origin" /> : <Analytics />}
   </head>
   <body>
     <a class="visually-hidden" href="#main">Skip to content</a>

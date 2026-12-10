@@ -7,6 +7,8 @@ WORKDIR /site
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
+# Umami's website ID for the analytics tracker (compose.yaml passes it in); empty: no tracker
+ARG PUBLIC_UMAMI_WEBSITE_ID=""
 RUN npm run build
 
 # Runtime dependencies only (astro and the Node adapter), for the server bundle

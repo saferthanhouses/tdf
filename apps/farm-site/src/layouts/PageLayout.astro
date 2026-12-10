@@ -12,12 +12,14 @@ interface Props {
   /** Optional full-width photo above the page heading */
   image?: ImageMetadata;
   imageAlt?: string;
+  /** The URL holds a secret: see BaseLayout */
+  secretUrl?: boolean;
 }
 
-const { title, description, eyebrow, lede, image, imageAlt = "" } = Astro.props;
+const { title, description, eyebrow, lede, image, imageAlt = "", secretUrl } = Astro.props;
 ---
 
-<BaseLayout title={title} description={description ?? lede}>
+<BaseLayout title={title} description={description ?? lede} secretUrl={secretUrl}>
   {
     image && (
       <Image class="banner" src={image} alt={imageAlt} widths={[800, 1400, 2000]} sizes="100vw" loading="eager" />
