@@ -48,6 +48,11 @@ export function itemsByCategory(items: OrderItem[]): { name: string; items: Orde
   return [...groups].map(([name, grouped]) => ({ name, items: grouped }));
 }
 
+// The variation name to show, "" for none. An item with one variation shows just the item's name:
+// Square calls that variation "Regular", which isn't worth showing.
+export const variationName = (item: OrderItem, v: OrderVariation) =>
+  item.variations.length > 1 ? v.name : "";
+
 // Square's card form (Web Payments SDK): public values, from farm-api's settings
 export interface OrderPayments {
   applicationId: string;
