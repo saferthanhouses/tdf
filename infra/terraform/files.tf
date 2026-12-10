@@ -25,6 +25,8 @@ resource "local_sensitive_file" "platform_env" {
     square             = var.farm_square
     online_ordering    = var.farm_online_ordering
     notifications      = var.farm_notifications
+    umami_app_secret   = random_password.umami_app_secret.result
+    umami_website_id   = var.umami_website_id
   })
 }
 

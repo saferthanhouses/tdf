@@ -22,7 +22,7 @@ admin_cidrs = ["203.0.113.7/32"]
 admin_user       = "joe" # a Linux username: lowercase, no spaces
 farm_site_domain = "example.com"
 acme_email       = "you@example.com"
-app_databases    = ["barnbooks", "farm"]
+app_databases    = ["barnbooks", "farm", "umami"]   # umami: the farm site's analytics
 
 # Droplet alerts (disk, CPU, memory). Optional; set either or both.
 # The email must be a verified DigitalOcean user (your login, or an accepted team member);
@@ -38,7 +38,10 @@ restore_test_do_token = "dop_v1_..."
 
 # Optional until set up (see infra/platform/README.md):
 # ts_authkey_host = "tskey-auth-..."
-# ts_authkey_apps = { barnbooks = "tskey-auth-...", farm = "tskey-auth-..." }   # farm: the farm admin
+# ts_authkey_apps = { barnbooks = "tskey-auth-...", farm = "tskey-auth-...", umami = "tskey-auth-..." }
+#                   (farm: the farm admin; umami: the analytics dashboard)
+# The farm site's website ID from Umami (Settings > Websites), once it's added there:
+# umami_website_id = "00000000-0000-0000-0000-000000000000"
 # hc_backup_url   = "https://hc-ping.com/..."
 # hc_restore_url  = "https://hc-ping.com/..."
 # Farm online ordering (online-ordering-menu-spec.md). Attribute IDs: npm run farm:square:setup.

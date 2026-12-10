@@ -9,6 +9,19 @@
 	handle /api/* {
 		reverse_proxy farm-api:3002
 	}
+	# Umami (analytics): only its tracker and the endpoint the tracker posts to. Its dashboard and
+	# API stay private (on the tailnet). The tracker sends events next to where it was loaded from,
+	# so /stats/script.js posts to /stats/api/send.
+	handle /stats/* {
+		@tracker path /stats/script.js /stats/api/send
+		handle @tracker {
+			uri strip_prefix /stats
+			reverse_proxy umami:3000
+		}
+		handle {
+			respond 404
+		}
+	}
 	handle {
 		reverse_proxy farm-site:4321 {
 			# farm-site is recreated by every deploy: keep retrying through the second or two it's
