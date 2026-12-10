@@ -24,7 +24,8 @@
     "farm:db:migrate": "DB_NAME=farm dotenvx run -f .env.dev -- npm run migrate -w farm-api",
     "farm:admin": "DB_NAME=farm dotenvx run -f .env.dev -- npm run admin:dev -w farm-api",
     "farm:test:db": "dotenvx run -f .env.dev -- npm run test:db -w farm-api",
-    "farm:square:setup": "dotenvx run -f .env.dev -- npm run square:setup -w farm-api"
+    "farm:square:setup": "dotenvx run -f .env.dev -- npm run square:setup -w farm-api",
+    "farm:subscribers:import": "DB_NAME=farm dotenvx run -f .env.dev -- npm run subscribers:import -w farm-api --"
   },
   "devDependencies": {
     "dotenv-cli": "^11.0.0",
