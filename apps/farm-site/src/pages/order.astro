@@ -8,7 +8,7 @@ import EmailSignup from "@/components/EmailSignup.astro";
 import HowItWorks from "@/components/HowItWorks.astro";
 import OrderHero from "@/components/OrderHero.astro";
 import { mapEmbedUrl, mapLinkUrl } from "@/lib/maps";
-import { dollars, fetchOrderMenu, itemsByCategory } from "@/lib/order";
+import { dollars, fetchOrderMenu, itemsByCategory, variationName } from "@/lib/order";
 import { site } from "@/site.config";
 
 export const prerender = false;
@@ -130,7 +130,7 @@ const menuGroups = categories ?? (run ? [{ name: null, items: run.items }] : [])
                         {item.variations.map(v => (
                           <li class="variation" data-variation={v.id} data-sold-out={v.soldOut ? "" : undefined}>
                             <label for={`qty-${v.id}`}>
-                              <span class="name">{v.name || item.name}</span>
+                              <span class="name">{variationName(item, v) || item.name}</span>
                               <span class="price">{v.priceText}</span>
                               {v.soldOut ? (
                                 <span class="sold-out">Sold out</span>
@@ -226,6 +226,7 @@ const menuGroups = categories ?? (run ? [{ name: null, items: run.items }] : [])
 <script>
   import type { OrderPayments, OrderRun } from "@/lib/order";
   import { mapEmbedUrl, mapLinkUrl } from "@/lib/maps";
+  import { variationName } from "@/lib/order";
 
   const usd = (cents: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
   const escape = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -236,7 +237,7 @@ const menuGroups = categories ?? (run ? [{ name: null, items: run.items }] : [])
   const root = document.querySelector<HTMLElement>("[data-order]");
   if (root) {
     const run: OrderRun = JSON.parse(root.dataset.run!);
-    const variations = new Map(run.items.flatMap(item => item.variations.map(v => [v.id, { ...v, itemName: item.name }] as const)));
+    const variations = new Map(run.items.flatMap(item => item.variations.map(v => [v.id, { ...v, name: variationName(item, v), itemName: item.name }] as const)));
     const alert = root.querySelector<HTMLElement>(".alert")!;
     const details = root.querySelector<HTMLFormElement>("[data-details]")!;
     const fieldError = root.querySelector<HTMLElement>(".field-error")!;
@@ -484,14 +485,16 @@ const menuGroups = categories ?? (run ? [{ name: null, items: run.items }] : [])
       orderNumber: string;
       stop: { name: string; address: string; instructions: string | null; windowText: string };
       run: { deadlineText: string };
-      lines: { itemName: string; variationName: string; qty: number; pricing: string; lineTotalCents: number }[];
+      lines: { variationId: string; itemName: string; variationName: string; qty: number; pricing: string; lineTotalCents: number }[];
       estTotalCents: number;
       depositCents: number;
       balanceCents: number;
     }) {
       const rows = order.lines
         .map(l => {
-          const label = l.variationName ? `${l.itemName} (${l.variationName})` : l.itemName;
+          // As the menu names it, so an item's only variation ("Regular") is left out
+          const name = variations.get(l.variationId)?.name ?? l.variationName;
+          const label = name ? `${l.itemName} (${name})` : l.itemName;
           return `<tr><td>${l.qty} × ${escape(label)}</td><td>${usd(l.lineTotalCents)}${l.pricing === "per_lb" ? " (estimate)" : ""}</td></tr>`;
         })
         .join("");
