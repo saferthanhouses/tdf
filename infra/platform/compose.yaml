@@ -8,6 +8,8 @@
 #   barnbooks - the barnbooks web app, its API, and its Tailscale sidecar. Nothing published.
 #   farm-admin - the farm admin and its Tailscale sidecar (ts-farm). Not on public: Caddy can't reach it.
 #   farm-api is on backend and public: Caddy sends <farm site>/api/* to it.
+#   umami     - Umami and its Tailscale sidecar (ts-umami), for the private dashboard. Umami is also on
+#               backend and public: Caddy sends only the tracker and its event endpoint (/stats) to it.
 name: platform
 
 x-logging: &logging
@@ -135,14 +137,18 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
-    depends_on: [farm-site, farm-api]
+    depends_on: [farm-site, farm-api, umami]
     mem_limit: 128m
     networks: [public]
     logging: *logging
 
   # Astro's Node server: static pages, plus /order rendered per request from farm-api.
   farm-site:
-    build: ../../apps/farm-site
+    build:
+      context: ../../apps/farm-site
+      args:
+        # Built into the pages' Umami tracker; empty (until the site is added in Umami): no tracker
+        PUBLIC_UMAMI_WEBSITE_ID: ${UMAMI_WEBSITE_ID:-}
     image: platform/farm-site
     restart: unless-stopped
     environment:
@@ -253,6 +259,52 @@ services:
     networks: [farm-admin]
     logging: *logging
 
+  # --- analytics (dashboard private) ------------------------------------------------------------
+  # Umami: the farm site's page views and order-funnel events. Visitors' browsers reach only the
+  # tracker script and the event endpoint, through Caddy (<farm site>/stats/*); the dashboard is on
+  # the tailnet through ts-umami. Its Prisma migrations run on every start, as umami_owner
+  # (DIRECT_DATABASE_URL); the app itself connects as umami_app.
+  umami:
+    image: ghcr.io/umami-software/umami:3
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://umami_app:${UMAMI_APP_PASSWORD:?add umami to app_databases in terraform.tfvars}@db:5432/umami
+      DIRECT_DATABASE_URL: postgresql://umami_owner:${UMAMI_OWNER_PASSWORD:?add umami to app_databases in terraform.tfvars}@db:5432/umami
+      APP_SECRET: ${UMAMI_APP_SECRET:?set in the platform env file}
+      DISABLE_TELEMETRY: "1"
+    depends_on:
+      db: { condition: service_healthy }
+    mem_limit: 512m
+    networks: [backend, public, umami] # backend also gives it the internet
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/heartbeat').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 90s # migrations run before the server starts
+    logging: *logging
+
+  # Serves https://umami.<tailnet>.ts.net (the dashboard) to devices on your tailnet only. Hostname
+  # ts-umami for the same reason as ts-farm: its own name must not be the service it proxies to.
+  ts-umami:
+    image: tailscale/tailscale:stable
+    profiles: [tailscale]
+    restart: unless-stopped
+    hostname: ts-umami
+    environment:
+      TS_HOSTNAME: umami
+      TS_AUTHKEY: ${TS_AUTHKEY_UMAMI:-}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/serve.json
+      TS_USERSPACE: "true"
+    volumes:
+      - ts-umami-state:/var/lib/tailscale
+      - ./tailscale/umami.json:/config/serve.json:ro
+    depends_on: [umami]
+    mem_limit: 128m
+    networks: [umami]
+    logging: *logging
+
 networks:
   backend:
     ipam:
@@ -261,6 +313,7 @@ networks:
   public: {}
   barnbooks: {}
   farm-admin: {}
+  umami: {}
 
 volumes:
   pgdata: {}   # used when PGDATA_DIR=pgdata (local tests); production binds the Block Volume
@@ -269,3 +322,4 @@ volumes:
   caddy-config: {}
   ts-barnbooks-state: {}
   ts-farm-state: {}
+  ts-umami-state: {}

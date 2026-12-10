@@ -1,0 +1,10 @@
+---
+// Umami's tracker (self-hosted on the platform Droplet: infra/platform): page views, plus the order
+// funnel's events (lib/analytics.ts). Caddy serves it, and the endpoint it posts to, under /stats on
+// this domain. The website ID is built in (PUBLIC_UMAMI_WEBSITE_ID): none in dev, or before the site
+// is added in Umami, means no tracker.
+const websiteId = import.meta.env.PUBLIC_UMAMI_WEBSITE_ID;
+const TRACKER_SRC = "/stats/script.js";
+---
+
+{websiteId && <script is:inline defer src={TRACKER_SRC} data-website-id={websiteId}></script>}

@@ -18,6 +18,12 @@ resource "random_password" "pgbackrest_cipher" {
   special = false
 }
 
+# Signs Umami's login sessions.
+resource "random_password" "umami_app_secret" {
+  length  = 48
+  special = false
+}
+
 resource "random_password" "app_role" {
   for_each = local.app_roles
   length   = 32

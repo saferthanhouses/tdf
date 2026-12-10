@@ -37,7 +37,7 @@ variables {
   backup_region         = "sfo3"
   admin_cidrs           = []
   ssh_key_fingerprint   = ""
-  app_databases         = ["barnbooks", "farm"]
+  app_databases         = ["barnbooks", "farm", "umami"]
   ts_authkey_host       = ""
   ts_authkey_apps       = {}
   hc_backup_url         = ""
@@ -224,6 +224,37 @@ run "farm_online_ordering_on" {
     condition     = strcontains(local_sensitive_file.platform_env.content, "\nONLINE_ORDERING_ENABLED=true\n")
     error_message = "farm_online_ordering = true must turn ordering on."
   }
+}
+
+run "umami_website_id_unset" {
+  command = plan
+  assert {
+    condition     = strcontains(local_sensitive_file.platform_env.content, "\nUMAMI_WEBSITE_ID=\n")
+    error_message = "Without umami_website_id, the site must be built without a tracker."
+  }
+  assert {
+    condition     = random_password.umami_app_secret.length == 48 && !random_password.umami_app_secret.special
+    error_message = "Umami's app secret must be 48 characters with no specials."
+  }
+}
+
+run "umami_website_id_set" {
+  command = plan
+  variables {
+    umami_website_id = "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0"
+  }
+  assert {
+    condition     = strcontains(local_sensitive_file.platform_env.content, "\nUMAMI_WEBSITE_ID=0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0\n")
+    error_message = "umami_website_id must reach the env file."
+  }
+}
+
+run "rejects_bad_umami_website_id" {
+  command = plan
+  variables {
+    umami_website_id = "<script>"
+  }
+  expect_failures = [var.umami_website_id]
 }
 
 run "farm_square_unset" {

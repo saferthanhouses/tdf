@@ -2,6 +2,7 @@
 // Where the unsubscribe link in our emails goes: /unsubscribe?token=<subscriber.unsubscribe_token>.
 // Nothing happens until the button is pressed, because email scanners open every link in a message.
 // The page is static, so the script reads the token from the URL and posts it to the farm API.
+// secretUrl: the token mustn't reach analytics, or other sites as a referrer.
 import PageLayout from "@/layouts/PageLayout.astro";
 import { site } from "@/site.config";
 ---
@@ -10,6 +11,7 @@ import { site } from "@/site.config";
   title="Unsubscribe"
   eyebrow="Farm updates"
   lede="Sorry to see you go. Press the button and we'll stop sending you farm updates."
+  secretUrl
 >
   <div class="unsubscribe" data-unsubscribe>
     <button class="btn" type="button" disabled>Unsubscribe me</button>

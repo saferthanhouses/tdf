@@ -40,13 +40,17 @@ fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures + 1)); }
 mkdir -p "$TMP/bin" "$TMP/state/postgres" "$TMP/state/pgbackrest" "$TMP/s3-certs"
 cat >"$TMP/.env" <<EOF
 POSTGRES_SUPERUSER_PASSWORD=e2esuperuserpassword
-APP_DATABASES="barnbooks farm"
+APP_DATABASES="barnbooks farm umami"
 BARNBOOKS_OWNER_PASSWORD=e2eownerpassword123
 BARNBOOKS_APP_PASSWORD=e2eapppassword12345
 BARNBOOKS_READONLY_PASSWORD=e2ereadonlypassword
 FARM_OWNER_PASSWORD=e2efarmownerpassword
 FARM_APP_PASSWORD=e2efarmapppassword12
 FARM_READONLY_PASSWORD=e2efarmreadonlypassword
+UMAMI_OWNER_PASSWORD=e2eumamiownerpassword
+UMAMI_APP_PASSWORD=e2eumamiapppassword1
+UMAMI_READONLY_PASSWORD=e2eumamireadonlypassword
+UMAMI_APP_SECRET=e2eumamiappsecret
 FARM_SITE_DOMAIN=localhost
 ACME_EMAIL=e2e@example.com
 STATE_DIR=$TMP/state
@@ -139,6 +143,7 @@ step "Postgres, app database, backups"
 quiet platform-compose up -d --wait db && pass "db healthy"
 quiet "$ROOT/infra/platform/create-app-db.sh" barnbooks && pass "create-app-db.sh barnbooks"
 quiet "$ROOT/infra/platform/create-app-db.sh" farm && pass "create-app-db.sh farm"
+quiet "$ROOT/infra/platform/create-app-db.sh" umami && pass "create-app-db.sh umami"
 quiet pgbackrest stanza-create && quiet pgbackrest check && pass "stanza created; WAL archiving to S3 works"
 quiet pgbackrest --type=full backup && pass "full backup"
 
@@ -226,6 +231,11 @@ psql_super -d farm -c "INSERT INTO orders (short_code, run_id, stop_id, name, em
 	SELECT 'E2ETST', r.id, s.id, 'Dave Testperson', 'dave.testperson@example.org', '917-555-0123', 4000, 2500, 'pay_testperson'
 	FROM delivery_runs r JOIN stops s ON s.run_id = r.id LIMIT 1" && pass "an order with a customer's details"
 
+# Stand-ins for Umami's tables (its image isn't run here): a visit, and its migration history.
+psql_super -d umami -c "CREATE TABLE website_event (url_path text); INSERT INTO website_event VALUES ('/order?from=testperson');
+	CREATE TABLE _prisma_migrations (migration_name text); INSERT INTO _prisma_migrations VALUES ('01_init')" &&
+	pass "umami database with a visit"
+
 # A third database with no sanitize script.
 psql_super -c "CREATE DATABASE scratch" && psql_super -d scratch -c "CREATE TABLE t (i int); INSERT INTO t VALUES (1)"
 quiet pgbackrest --type=diff backup && quiet pgbackrest check && pass "diff backup; latest WAL archived"
@@ -264,7 +274,7 @@ else
 	fail "restore test failed: ${out: -600}"
 fi
 listing=$(aws_s3 s3 ls --recursive s3://dumps/restore-test/ || true)
-for f in barnbooks.dump farm.dump scratch.dump _SUCCESS; do
+for f in barnbooks.dump farm.dump umami.dump scratch.dump _SUCCESS; do
 	grep -q -- "-e2e/$f\$" <<<"$listing" && pass "uploaded $f" || fail "missing $f in dumps bucket"
 done
 
@@ -285,6 +295,16 @@ if [[ -n $key ]] && quiet aws_s3 s3 cp "s3://dumps/$key" /work/farm.dump; then
 	else pass "sanitized farm dump has no subscriber emails"; fi
 else
 	fail "could not download farm.dump"
+fi
+
+key=$(awk '/-e2e\/umami.dump$/ { print $4 }' <<<"$listing")
+if [[ -n $key ]] && quiet aws_s3 s3 cp "s3://dumps/$key" /work/umami.dump; then
+	sql=$(docker run --rm -v "$TMP:/work:ro" platform/postgres:18 pg_restore -f - /work/umami.dump)
+	if grep -qi 'testperson' <<<"$sql"; then fail "sanitized umami dump still has visits"
+	else pass "sanitized umami dump has no visits"; fi
+	grep -q '01_init' <<<"$sql" && pass "umami's migration history kept" || fail "umami's migration history missing"
+else
+	fail "could not download umami.dump"
 fi
 
 echo

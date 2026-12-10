@@ -136,6 +136,16 @@ variable "farm_online_ordering" {
   default     = false
 }
 
+variable "umami_website_id" {
+  description = "The farm site's website ID in Umami (its dashboard: Settings > Websites), built into the site's pages for page views and the order funnel. Empty until the site is added there: no tracker."
+  type        = string
+  default     = ""
+  validation {
+    condition     = can(regex("^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$", var.umami_website_id))
+    error_message = "umami_website_id must be the website's UUID from Umami, or empty."
+  }
+}
+
 variable "farm_square" {
   description = "Square settings for farm online ordering (online-ordering-menu-spec.md): an access token (ITEMS_READ and PAYMENTS_WRITE), the \"Online orders\" location, the application ID for the card form, and the attribute IDs printed by npm run farm:square:setup. Null: the farm admin works, but Open ordering says Square isn't set up."
   type = object({

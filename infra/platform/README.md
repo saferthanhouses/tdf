@@ -27,6 +27,8 @@ One DigitalOcean Droplet runs every monorepo app in Docker Compose, with one Pos
 
 Not drawn: the **farm admin**, a second private app like barnbooks. `farm-admin` (the farm-api image running `admin.ts`) uses the `farm` database over the backend network. It is served to your tailnet by its `ts-farm` sidecar on a private `farm-admin` network, and is never on the public network, so Caddy can't reach it.
 
+Also not drawn: **Umami**, the farm site's analytics (see [Analytics](#analytics)). Caddy sends it only `<farm site>/stats/script.js` and `/stats/api/send`; its dashboard is served to your tailnet by `ts-umami`.
+
 ## Files
 
 | Path | What it is |
@@ -138,6 +140,24 @@ Problems hit on the first real apply, and their fixes. The variable checks catch
 - **`stat /opt/platform/.env: permission denied`.** Run `platform-compose` with `sudo`.
 - **`terraform.tfvars` holds tokens.** Keep it private: `chmod 600 infra/terraform/terraform.tfvars`.
 
+## Analytics
+
+Umami counts the farm site's page views and the order funnel. It is cookieless and keeps no IP addresses, so the site needs no cookie banner. It has its own `umami` database. Its migrations run on every start as `umami_owner`; the app connects as `umami_app`.
+
+- **Tracker:** every page except `/unsubscribe` (its URL holds a token) loads `/stats/script.js` from the farm site's own domain, which Caddy passes to Umami along with the event endpoint. Nothing else of Umami is public.
+- **Dashboard:** `https://umami.<tailnet>.ts.net`, through the `ts-umami` sidecar.
+- **Order funnel events** (`apps/farm-site/src/lib/analytics.ts`), each counted once per visit to `/order`: `order-items-chosen` (first item added), `order-details`, `order-review` (review and pay), `order-placed`. `order-error` records refused orders with the API's error code (e.g. `payment_failed`, `sold_out`). No personal details are sent.
+
+Setting it up:
+
+1. In `terraform.tfvars`, add `"umami"` to `app_databases` and a Tailscale auth key for it to `ts_authkey_apps` (`umami = "tskey-auth-..."`). Then `tofu apply`, `./bootstrap.sh --admin <host>`, and deploy. Until `umami` is in `app_databases`, deploys stop with "add umami to app_databases".
+2. Open `https://umami.<tailnet>.ts.net` and log in as `admin` / `umami`. **Change that password straight away** (Settings > Profile).
+3. Settings > Websites > Add website: the farm site's domain. Copy its website ID.
+4. Set `umami_website_id = "<the ID>"` in `terraform.tfvars`, then `tofu apply`, `./bootstrap.sh --admin <host>`, and deploy. The ID is built into the site's pages, so the tracker appears once farm-site is rebuilt.
+5. For the funnel: Reports > Funnel, with the steps: page `/order`, then the events `order-items-chosen`, `order-details`, `order-review`, `order-placed`.
+
+The restore test's dumps keep Umami's schema and migration history but no data (`sanitize/umami.sql`).
+
 ## Deploying changes
 
 Merge to `main`, then on the Droplet run `sudo /opt/platform/repo/infra/platform/deploy.sh`. It pulls, rebuilds with fresh base images (so Postgres minor releases arrive here), creates any new app databases, runs every `*-migrate` service, and restarts what changed.
@@ -187,6 +207,8 @@ The dumps are what developers should use instead of production data. `npm run db
 ## Personal data
 
 `sanitize/barnbooks.sql` replaces vendor names and match texts, bank descriptions, notes, import filenames and account numbers. It keeps dates, amounts and categories, and vendor matching still works on the result.
+
+`sanitize/umami.sql` empties every Umami table except its migration history: visits, events and the dashboard's logins are all removed.
 
 `sanitize/farm.sql` replaces the farm site's subscriber emails with `subscriber-<id>@example.com` and regenerates their unsubscribe tokens. It keeps signup dates and which page each signup came from.
 
