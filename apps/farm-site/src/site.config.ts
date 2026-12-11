@@ -23,6 +23,7 @@ export const announcement: { text: string; linkText: string; href: string } | nu
 // `match` marks the item as current on related pages too.
 export const nav: { label: string; href: string; match?: string[] }[] = [
   { label: "Order", href: "/order" },
+  { label: "Our Practices", href: "/practices" },
   { label: "Farmers Markets", href: "/markets" },
   { label: "Farm Stays", href: "/stay" },
   { label: "Contact", href: "/contact" },

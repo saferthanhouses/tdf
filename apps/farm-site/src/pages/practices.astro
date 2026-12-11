@@ -1,0 +1,57 @@
+---
+import PageLayout from "@/layouts/PageLayout.astro";
+import PracticeSection from "@/components/PracticeSection.astro";
+
+// To fill a media space, pass `media` to its section. A photo goes in src/assets/, then:
+//   import sheepPhoto from "@/assets/practices/sheep.jpeg";
+//   media={{ kind: "image", src: sheepPhoto, alt: "Ewes grazing on the hillside" }}
+// A video goes in public/videos/ (MP4), then:
+//   media={{ kind: "video", src: "/videos/sheep.mp4", label: "The flock moving to new grass" }}
+---
+
+<PageLayout
+  title="Our Practices"
+  eyebrow="How we farm"
+  lede="How we raise our sheep, poultry and pigs on pasture in the western Catskills."
+>
+  <!-- TODO: review all the copy below and add your own detail. -->
+  <div class="prose intro">
+    <p>
+      Thistledown Farm sits on a patch of rugged hillside in Delaware County, New York. Every animal we
+      raise spends its life outdoors on pasture, and we move them often so the land gets time to rest
+      and grow back.
+    </p>
+    <p>
+      We think the best food comes from animals that are raised well, on land that is cared for. This
+      page is about how we do that, one animal at a time.
+    </p>
+  </div>
+
+  <div class="practices">
+    <PracticeSection id="sheep" title="Sheep" eyebrow="Grass-fed lamb">
+      <p>
+        Our flock is Katahdin and Dorper hair sheep, a hardy breed suited to our hillside. They graze our
+        Catskills pasture and are grass-finished, with no grain.
+      </p>
+    </PracticeSection>
+
+    <PracticeSection id="poultry" title="Poultry" eyebrow="Chickens, ducks and eggs" flip>
+      <p>
+        Our Ranger broilers are moved to fresh grass every day. Our laying hens live on pasture too,
+        which is where those deep orange yolks come from. We also raise Pekin ducks.
+      </p>
+    </PracticeSection>
+
+    <PracticeSection id="pigs" title="Pigs" eyebrow="Pasture-raised pork">
+      <p>
+        Our pigs are raised outdoors, with room to root and roam.
+      </p>
+    </PracticeSection>
+  </div>
+</PageLayout>
+
+<style>
+  .intro {
+    margin-bottom: var(--space-6);
+  }
+</style>

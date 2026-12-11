@@ -1,0 +1,100 @@
+---
+// One animal on the Our Practices page: text beside a photo or video.
+// With no `media`, an empty frame holds the space until one is added.
+import { Image } from "astro:assets";
+import type { ImageMetadata } from "astro";
+
+export type PracticeMedia =
+  | { kind: "image"; src: ImageMetadata; alt: string }
+  | { kind: "video"; src: string; poster?: string; label: string };
+
+interface Props {
+  id: string;
+  title: string;
+  eyebrow?: string;
+  media?: PracticeMedia;
+  /** Put the media on the left instead of the right (on wide screens) */
+  flip?: boolean;
+}
+
+const PLACEHOLDER_TEXT = "Photo or video coming soon";
+
+const { id, title, eyebrow, media, flip = false } = Astro.props;
+const headingId = `${id}-heading`;
+---
+
+<section class:list={["practice", { flip }]} id={id} aria-labelledby={headingId}>
+  <div class="text prose">
+    {eyebrow && <p class="eyebrow">{eyebrow}</p>}
+    <h2 id={headingId}>{title}</h2>
+    <slot />
+  </div>
+
+  <div class="media">
+    {
+      media?.kind === "image" && (
+        <Image src={media.src} alt={media.alt} widths={[480, 800, 1200]} sizes="(max-width: 800px) 100vw, 50vw" />
+      )
+    }
+    {
+      media?.kind === "video" && (
+        <video controls preload="metadata" playsinline poster={media.poster} aria-label={media.label}>
+          <source src={media.src} />
+        </video>
+      )
+    }
+    {!media && <div class="placeholder">{PLACEHOLDER_TEXT}</div>}
+  </div>
+</section>
+
+<style>
+  .practice {
+    display: grid;
+    gap: var(--space-5);
+    align-items: center;
+    grid-template-columns: 1fr 1fr;
+  }
+  .practice + :global(.practice) {
+    margin-top: var(--space-6);
+  }
+  .flip .media {
+    order: -1;
+  }
+  .text h2 {
+    margin-top: 0;
+  }
+  .media img,
+  .media video,
+  .placeholder {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+    border-radius: var(--radius-lg);
+  }
+  .media video {
+    background: #000;
+  }
+  .placeholder {
+    display: grid;
+    place-items: center;
+    padding: var(--space-4);
+    text-align: center;
+    font-family: var(--font-display);
+    font-size: var(--text-sm);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--color-text-muted);
+    background: var(--color-surface-alt);
+    border: 2px dashed var(--color-border);
+  }
+
+  @media (max-width: 800px) {
+    .practice {
+      grid-template-columns: 1fr;
+      gap: var(--space-4);
+    }
+    .flip .media {
+      order: 0;
+    }
+  }
+</style>
